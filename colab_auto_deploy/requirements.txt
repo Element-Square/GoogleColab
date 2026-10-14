@@ -1,0 +1,6 @@
+playwright>=1.40.0
+playwright-stealth>=1.0.6
+requests>=2.31.0
+python-dotenv>=1.0.0
+pyotp>=2.9.0
+pyyaml>=6.0.0

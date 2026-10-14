@@ -1,0 +1,25 @@
+- email: "devilxhtxasd@gmail.com"                                                                                                                                # 主账号登录邮箱: 用于 Google 登录识别与独立 Profile 隔离
+  password: "*963.*963."                                                                                                                                         # 账号登录凭据: 密码挑战时由程序自动键入提交
+  recovery_email: ""                                                                                                                                             # 安全验证凭据: 辅助邮箱 (若触发身份挑战自动填入)
+  totp_secret: ""                                                                                                                                                # 双重安全验证: 谷歌身份验证器密钥 (支持自动计算 TOTP 动态码)
+  notebook_url: "https://colab.research.google.com/drive/1nLsXx2EEy5O6MuC0VPGK9YzhzgPOMY2b?pli=1#updateTitle=true&folderId=127l1RW_nXqRiT1c3hSn77NTd8x7k-GiG"    # 专属笔记本链接: 首次部署成功后由系统自动回填持久化
+  target_hardware:                                                                                                                                               # 专属硬件候选梯队: 优先申请 A100，遇占自动回退
+    - "A100"                                                                                                                                                     # 首选硬件算力: A100 GPU (40GB 显存)
+    - "L4"                                                                                                                                                       # 备选硬件算力: L4 GPU (24GB 显存)
+    - "T4"                                                                                                                                                       # 兜底硬件算力: T4 GPU (16GB 显存)
+  high_ram: true                                                                                                                                                 # 专属内存策略: 开启高内存配置 (High-RAM 51GB)
+  enabled: false                                                                                                                                                  # 账号启用开关: true 参与调度部署 | false 禁用跳过
+  notes: "主号 A100 实例 2"                                                                                                                                       # 账号备忘标识: 用于看板与报表识别
+
+- email: "equation.2468@gmail.com"                                                                                                                               # 主账号登录邮箱: 用于 Google 登录识别与独立 Profile 隔离
+  password: "magnet:?xt=urn:btih:"                                                                                                                               # 账号登录凭据: 密码挑战时由程序自动键入提交
+  recovery_email: ""                                                                                                                                             # 安全验证凭据: 辅助邮箱 (若触发身份挑战自动填入)
+  totp_secret: ""                                                                                                                                                # 双重安全验证: 谷歌身份验证器密钥 (支持自动计算 TOTP 动态码)
+  notebook_url: "https://colab.research.google.com/drive/1AEdM8zc8CVaeIlbFSUdxpLWSumqxMd44#updateTitle=true&folderId=1q0GkdKH7gLnK7FJTvdzRecoSrEdjA0tF"          # 专属笔记本链接: 首次部署成功后由系统自动回填持久化
+  target_hardware:                                                                                                                                               # 专属硬件候选梯队: 优先申请 A100，遇占自动回退
+    - "A100"                                                                                                                                                     # 首选硬件算力: A100 GPU (40GB 显存)
+    - "L4"                                                                                                                                                       # 备选硬件算力: L4 GPU (24GB 显存)
+    - "T4"                                                                                                                                                       # 兜底硬件算力: T4 GPU (16GB 显存)
+  high_ram: true                                                                                                                                                 # 专属内存策略: 开启高内存配置 (High-RAM 51GB)
+  enabled: true                                                                                                                                                 # 账号启用开关: true 参与调度部署 | false 禁用跳过
+  notes: "主号 A100 实例 1"                                                                                                                                       # 账号备忘标识: 用于看板与报表识别

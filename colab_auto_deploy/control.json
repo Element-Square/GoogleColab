@@ -1,0 +1,36 @@
+{
+  "_description": "Google Colab 多账号自动化调度与参数控制配置文件", // 配置文件说明标识
+  "global_settings": { // 全局统一核心控制参数
+    "action": "deploy", // 默认执行动作: deploy(自动部署) | login(授权登录) | status(状态监控)
+    "headless": false, // 浏览器无头模式: false(桌面可视化窗口) | true(后台静默执行)
+    "auto_open_browser": true, // 调起模式: 优先在当前桌面直接调起真实 Google Chrome 独立窗口
+    "target_hardware": [
+      "A100",
+      "L4",
+      "T4"
+    ], // 硬件加速器候选梯队: 优先申请 A100，如遇资源紧张自动回退
+    "high_ram": true, // 内存规格配置: 默认开启高内存模式 (High-RAM，能选即选)
+    "code_allocation_strategy": "random", // 路由 Code 分配策略: random(随机动态抽取，绝不与已有实例冲突)
+    "random_code_allocation": true, // 随机分配全局开关: 开启随机以防止多账号并发冲突
+    "deploy_code_file": "Ai 生图 视频/google colad 部署指南/Google Colab 部署 MiniMax-H3 + Qwen2.1.md", // 部署代码源 Markdown 文件路径 (包含 ComfyUI 与模型安装命令)
+    "max_workers": 1, // 部署最大并发数: 同时执行部署与调起浏览器的线程数量
+    "keep_alive": true, // 长连接保活开关: 是否注入心跳定时器防止 Colab 闲置自动断开
+    "keep_alive_interval_sec": 60, // 保活心跳周期: 每次触发点击连接的时间间隔 (单位: 秒)
+    "terminate_after_deploy": true, // 检测后断开会话: 部署与日志检测完成后自动释放远端会话停扣费
+    "auto_drive_mount": true, // 云端硬盘授权: 是否自动点击连接 Google 云端硬盘确认授权
+    "page_timeout_sec": 120, // 网页操作超时: 页面加载与关键 DOM 元素寻找最大等待时间 (秒)
+    "monitor_timeout_sec": 900, // 部署监视超时: 包含模型下载与启动全流程最大监控等待时间 (秒)
+    "proxy_server": "http://127.0.0.1:10808" // 本地代理服务: 本地科学上网代理地址 (留空则使用直连)
+  },
+  "target_accounts": [], // 目标账号过滤器: 限定部署的账号列表 (留空 [] 代表执行全部可用账号)
+  "account_overrides": { // 账号独立个性化覆盖配置区 (优先级高于全局配置)
+    "equation.2468@gmail.com": { // 账号 1 独立个性化配置块
+      "headless": false, // 账号 1 独立无头配置: 保持可视化窗口
+      "auto_open_browser": true // 账号 1 独立调起配置: 调起桌面真实 Chrome
+    },
+    "devilxhtxasd@gmail.com": { // 账号 2 独立个性化配置块
+      "headless": false, // 账号 2 独立无头配置: 保持可视化窗口
+      "auto_open_browser": true // 账号 2 独立调起配置: 调起桌面真实 Chrome
+    }
+  }
+}
