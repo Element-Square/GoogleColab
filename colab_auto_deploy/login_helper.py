@@ -20,7 +20,7 @@ import argparse
 import subprocess
 import shutil
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 
 from playwright.sync_api import sync_playwright, Page
 
@@ -42,35 +42,24 @@ import config
 
 
 def get_configured_accounts():
-    """读取 accounts.yml / accounts.json 中的所有账号列表 (优先 YAML)"""
-    acc_file = config.get_accounts_file()
-    if not acc_file.exists():
-        return []
-    try:
-        data = config.load_config(acc_file)
-        if isinstance(data, list):
-            return data
-        if isinstance(data, dict):
-            return data.get("accounts", [])
-        return []
-    except Exception as e:
-        print(f"[ERROR] 读取 {acc_file.name} 失败: {e}")
-        return []
+    """读取 accounts.yml / accounts.json 中的所有账号列表 (复用 config 统一高速缓存)"""
+    return config.get_configured_accounts()
 
 
-def check_auth_status():
-    """列出 accounts.json 中所有账号的凭据与授权状态"""
-    accounts = get_configured_accounts()
+def check_auth_status(accounts: Optional[List[Dict[str, Any]]] = None):
+    """列出 accounts.yml / accounts.json 中所有账号的凭据与授权状态 (支持复用外部传入账号列表，避免重复读盘)"""
+    if accounts is None:
+        accounts = config.get_configured_accounts()
     print("=" * 70)
     print("📋 账号授权与密码配置概览:")
     if not accounts:
-        print("  [!] accounts.json 中暂未配置任何账号。")
+        print(f"  [!] {config.get_accounts_file().name} 中暂未配置任何账号。")
+    default_hw = getattr(config, "DEFAULT_TARGET_HARDWARE", ["G4", "A100", "L4", "T4"])
     for acc in accounts:
         email = acc.get("email", "")
-        pdir = config.PROFILES_DIR / email
-        is_saved = pdir.exists() and any(pdir.iterdir()) if pdir.exists() else False
+        is_saved = config.is_account_authenticated(email)
         pwd_set = "已填密码" if acc.get("password") else "未填密码"
-        status_str = "✅ 已授权 (Session有效)" if is_saved else "⏳ 待登录授权"
+        status_str = "✅ 已授权 (Session有效)" if is_saved else "⏳ 待登录授权 (需原生登录)"
         nb = acc.get("notebook_url", "").strip()
         dummy_keywords = ["SampleNotebookId", "sample", "example", "placeholder"]
         if nb and not any(k.lower() in nb.lower() for k in dummy_keywords):
@@ -78,39 +67,56 @@ def check_auth_status():
         else:
             nb_status = "未绑定笔记本 (按代码文件自动新建部署)"
 
-        hw = acc.get("target_hardware", ["A100", "L4", "T4"])
+        hw = acc.get("target_hardware") or default_hw
         hw_str = "/".join(hw) if isinstance(hw, list) else str(hw)
         hr_str = "High-RAM:默认开启" if acc.get("high_ram", True) else "High-RAM:关闭"
-        print(f"  • [{email}] [{pwd_set}] -> {status_str} | GPU:{hw_str} | {hr_str} | {nb_status}")
+        enabled_str = "启用" if acc.get("enabled", True) else "禁用"
+        d_code = acc.get("deploy_code_file", "").strip()
+        code_tag = f" | 专属代码:{Path(d_code).name}" if d_code else ""
+        print(f"  • [{email}] [{pwd_set}] [{enabled_str}] -> {status_str} | GPU:{hw_str} | {hr_str}{code_tag} | {nb_status}")
     print("=" * 70)
 
 
 def auto_fill_login(page: Page, account: Dict[str, Any]) -> bool:
-    """自动在浏览器中执行 Google 账号密码登录交互"""
+    """自动在浏览器中执行 Google 账号密码登录交互 (支持账号选择、密码、辅助邮箱、TOTP 及跳过提示)"""
     email = account.get("email", "")
     password = account.get("password", "")
-    recovery_email = account.get("recovery_email")
-    totp_secret = account.get("totp_secret")
+    recovery_email = account.get("recovery_email", "")
+    totp_secret = account.get("totp_secret", "")
 
     if not email or not password:
         print(f"[!] 账号 [{email}] 未完整填写 email 或 password，请人工手动输入。")
         return False
 
-    print(f"[*] 正在自动输入账号: {email} ...")
+    print(f"[*] 正在自动执行 Google 账号登录: {email} ...")
     try:
+        # 0. 优先检查账号选择器 (accountchooser 页面，点击匹配的目标账号)
+        try:
+            acc_item = page.locator(f'div[data-email="{email}"], div[data-identifier="{email}"], li:has-text("{email}"), div[role="link"]:has-text("{email}")').first
+            if acc_item.is_visible(timeout=2000):
+                print(f"[*] 检测到历史账号列表，自动点击目标账号: {email} ...")
+                acc_item.click()
+                time.sleep(2)
+        except Exception:
+            pass
+
         # 1. 检查并输入邮箱
         try:
             email_input = page.locator('input[type="email"], #identifierId').first
             if email_input.is_visible(timeout=3000):
-                print(f"[*] 自动输入账号: {email} ...")
-                email_input.fill(email)
-                time.sleep(0.5)
-                next_btn = page.locator('#identifierNext button, #identifierNext, button:has-text("下一步"), button:has-text("Next")').first
-                if next_btn.is_visible(timeout=1500):
-                    next_btn.click()
-                else:
-                    email_input.press("Enter")
-                time.sleep(2)
+                curr_val = email_input.input_value().strip()
+                if curr_val != email:
+                    print(f"[*] 自动输入账号: {email} ...")
+                    email_input.click()
+                    time.sleep(0.2)
+                    email_input.fill(email)
+                    time.sleep(0.5)
+                    next_btn = page.locator('#identifierNext button, #identifierNext, button:has-text("下一步"), button:has-text("Next")').first
+                    if next_btn.is_visible(timeout=1500):
+                        next_btn.click()
+                    else:
+                        email_input.press("Enter")
+                    time.sleep(2)
         except Exception:
             pass
 
@@ -119,55 +125,64 @@ def auto_fill_login(page: Page, account: Dict[str, Any]) -> bool:
             pwd_input = page.locator('input[type="password"], input[name="Passwd"], input[name="password"]').first
             pwd_input.wait_for(state="visible", timeout=6000)
             if pwd_input.is_visible():
-                print("[*] 自动输入密码...")
-                pwd_input.click()
-                pwd_input.fill(password)
-                time.sleep(0.5)
-                pwd_next = page.locator('#passwordNext button, #passwordNext, button:has-text("下一步"), button:has-text("Next")').first
-                if pwd_next.is_visible():
-                    pwd_next.click()
-                else:
-                    pwd_input.press("Enter")
-                time.sleep(3)
+                curr_pwd = pwd_input.input_value()
+                if curr_pwd != password:
+                    print("[*] 自动输入密码并提交...")
+                    pwd_input.click()
+                    time.sleep(0.2)
+                    pwd_input.fill(password)
+                    time.sleep(0.5)
+                    pwd_next = page.locator('#passwordNext button, #passwordNext, button:has-text("下一步"), button:has-text("Next")').first
+                    if pwd_next.is_visible():
+                        pwd_next.click()
+                    else:
+                        pwd_input.press("Enter")
+                    time.sleep(3)
         except Exception:
             pass
 
-        # 2. 检查辅助邮箱验证挑战 (Confirm recovery email)
+        # 3. 检查辅助邮箱验证挑战 (Confirm recovery email)
         if recovery_email:
             try:
                 rec_option = page.locator('div[data-challengetype="12"], div:has-text("确认您的辅助邮箱"), div:has-text("Confirm your recovery email")').first
                 if rec_option.is_visible(timeout=3000):
-                    print("[*] 触发辅助邮箱验证，正在自动点击...")
+                    print("[*] 触发辅助邮箱验证挑战，正在点击确认...")
                     rec_option.click()
                     time.sleep(2)
-                
+
                 rec_input = page.locator('input#knowledge-preregistered-email-response, input[name="knowledgePreregisteredEmailResponse"], input[type="email"]').first
                 if rec_input.is_visible(timeout=3000):
-                    print(f"[*] 自动输入辅助邮箱: {recovery_email} ...")
-                    rec_input.fill(recovery_email)
-                    page.locator('button:has-text("下一步"), button:has-text("Next")').first.click()
-                    time.sleep(3)
+                    curr_rec = rec_input.input_value().strip()
+                    if curr_rec != recovery_email:
+                        print(f"[*] 自动输入辅助邮箱: {recovery_email} ...")
+                        rec_input.click()
+                        time.sleep(0.2)
+                        rec_input.fill(recovery_email)
+                        time.sleep(0.5)
+                        page.locator('button:has-text("下一步"), button:has-text("Next")').first.click()
+                        time.sleep(3)
             except Exception:
                 pass
 
-        # 3. 检查 TOTP / 两步验证 (Google Authenticator)
+        # 4. 检查 TOTP / 两步验证 (Google Authenticator)
         if totp_secret and pyotp:
             try:
-                totp_input = page.locator('input#idvPin, input#totpPin, input[type="tel"]').first
+                totp_input = page.locator('input#idvPin, input#totpPin, input[type="tel"][name="Pin"], input[name="totpPin"]').first
                 if totp_input.is_visible(timeout=3000):
-                    totp_code = pyotp.TOTP(totp_secret).now()
-                    print(f"[*] 检测到两步验证，自动生成 TOTP 动态验证码: {totp_code}")
+                    totp_code = pyotp.TOTP(totp_secret.replace(" ", "")).now()
+                    print(f"[*] 检测到动态两步验证，自动填入 TOTP 验证码: {totp_code}")
                     totp_input.fill(totp_code)
+                    time.sleep(0.5)
                     page.locator('button:has-text("下一步"), button:has-text("Next")').first.click()
                     time.sleep(3)
             except Exception:
                 pass
 
-        # 4. 忽略可选提示 (如「暂不添加地址」、「暂不设置密钥」等)
+        # 5. 忽略可选提示 (如「暂不添加地址」、「暂不设置密钥」等)
         for dismiss_text in ["以后再说", "暂不", "Not now", "Skip", "跳过"]:
             try:
                 dismiss_btn = page.locator(f'button:has-text("{dismiss_text}"), span:has-text("{dismiss_text}")').first
-                if dismiss_btn.is_visible(timeout=2000):
+                if dismiss_btn.is_visible(timeout=1500):
                     dismiss_btn.click()
                     time.sleep(1)
             except Exception:
@@ -181,7 +196,7 @@ def auto_fill_login(page: Page, account: Dict[str, Any]) -> bool:
             print(f"[*] 截取调试截图至: login_debug.png (当前 URL: {page.url})")
         except Exception:
             pass
-        print("[提示] 若遇到图形验证码或短信验证，请在弹出的浏览器中手动完成最后一步！")
+        print("[提示] 若遇到图形验证码或手机确认，请在弹出的浏览器中手动完成！")
         return False
 
 
@@ -291,56 +306,90 @@ def open_native_chrome_login(account: Dict[str, Any], and_deploy: bool = False):
     import subprocess
     email = account.get("email", "")
     profile_dir = (config.PROFILES_DIR / email).resolve()
+
+    # 如果尚未登录授权，主动清理旧的被拦截或未认证 profile 缓存，确保纯净状态登录
+    if not config.is_account_authenticated(email):
+        config.clean_unauthenticated_profile(email)
+
     profile_dir.mkdir(parents=True, exist_ok=True)
 
-    chrome_candidates = [
-        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-        shutil.which("chrome") or shutil.which("google-chrome"),
-    ]
-    chrome_path = next((p for p in chrome_candidates if p and Path(p).exists()), None)
+    chrome_path = config.find_chrome_executable()
     if not chrome_path:
         print("[!] 未在系统找到 Google Chrome，将回退至 Playwright 模式...")
         return login_and_capture(account, headless=False)
 
     print("\n" + "=" * 70)
-    print(f"🚀 [原生安全模式] 已调起真实 Google Chrome 独立环境: [{email}]")
+    print(f"🚀 [原生安全登录] 已调起真实 Google Chrome 独立环境: [{email}]")
     print(f"📁 Session 隔离存储目录: {profile_dir}")
     print(f"🔑 目标登录邮箱: {email}")
+    if account.get("password"):
+        print(f"🔑 配置文件已填密码: {account.get('password')}")
     print("💡 说明: 原生 Chrome 不带任何自动化探针，100% 杜绝「此浏览器或应用可能不安全」")
     print("=" * 70)
 
-    url = "https://accounts.google.com/ServiceLogin?continue=https://colab.research.google.com/"
+    url = f"https://accounts.google.com/ServiceLogin?continue=https://colab.research.google.com/&Email={email}"
     cmd_args = [str(chrome_path), f"--user-data-dir={profile_dir}"]
     if getattr(config, "PROXY_SERVER", None):
         cmd_args.append(f"--proxy-server={config.PROXY_SERVER}")
     cmd_args.append(url)
 
+    pwd = account.get("password")
+    if pwd:
+        try:
+            subprocess.run("clip", input=pwd.encode("gbk", errors="ignore"), check=True)
+            print("📋 【自动复制】账号密码已自动复制到您的系统剪贴板！直接按 [Ctrl + V] 即可一键粘贴！")
+        except Exception:
+            pass
+
     from desktop_launcher import launch_on_default_desktop
     proc = launch_on_default_desktop(cmd_args)
     print(">>> 桌面真实 Chrome 窗口已弹出！")
-    print(">>> 1. 如果是首次登录，请在窗口中输入密码或完成 2FA 验证（此原生窗口防 Google 拦截）。")
-    print(">>> 2. 登录成功并进入 Colab 页面后，请【关闭该 Chrome 窗口】以保存凭据！")
-    print(">>> 3. 关闭窗口后，系统将自动无缝接管并执行全流程自动化部署安装！\n")
+    print(">>> 1. 邮箱已自动填入，在密码框直接 [Ctrl + V] 粘贴并回车。")
+    print(">>> 2. 程序已开启【后台实时监听】：一旦成功进入 Colab 并写入凭据，程序将自动捕获并无缝接管！")
+    print(">>> 3. 您也可以在登录成功后随时手动【关闭该 Chrome 窗口】。\n")
 
-    if and_deploy:
-        print("[*] 正在等待 Chrome 登录窗口关闭以释放 Profile 锁...")
+    # 循环监听登录状态
+    login_success = False
+    start_time = time.time()
+    try:
+        while proc.poll() is None:
+            time.sleep(1.5)
+            if config.is_account_authenticated(email):
+                login_success = True
+                print(f"\n🎉 成功检测到账号 [{email}] 登录成功 (已捕获核心会话凭据 SID)！")
+                print("🔄 正在自动保存会话并继续后续流程...")
+                time.sleep(2)
+                try:
+                    proc.terminate()
+                except Exception:
+                    pass
+                break
+            if time.time() - start_time > 600:
+                print("\n[!] 登录等待超时 (10分钟)。")
+                break
+    except KeyboardInterrupt:
+        print("\n[!] 用户中断了登录流程。")
         try:
-            proc.wait()
-        except KeyboardInterrupt:
-            print("\n[!] 用户中断了等待。")
-            return
+            proc.terminate()
+        except Exception:
+            pass
+        return
 
-        print("✅ Chrome 窗口已关闭，登录会话已成功持久化落盘！")
-        print("[*] 正在等待 Profile 锁完全释放...")
-        wait_for_profile_unlocked(profile_dir)
+    wait_for_profile_unlocked(profile_dir)
+    if not login_success:
+        login_success = config.is_account_authenticated(email)
 
-        print("🚀 正在自动无缝进入 Colab 全流程自动化部署...\n")
-        time.sleep(1)
-        from profile_control import run_worker_task, load_control_config, get_merged_account_settings
-        cfg = load_control_config()
-        settings = get_merged_account_settings(cfg, email, {})
-        run_worker_task(account, settings)
+    if login_success:
+        print(f"✅ 账号 [{email}] 登录凭据已成功持久化保存至: {profile_dir.name}/")
+        if and_deploy:
+            print("🚀 正在自动无缝进入 Colab 全流程自动化部署...\n")
+            time.sleep(1)
+            from profile_control import run_worker_task, load_control_config, get_merged_account_settings
+            cfg = load_control_config()
+            settings = get_merged_account_settings(cfg, email, {})
+            run_worker_task(account, settings)
+    else:
+        print(f"⚠️ 账号 [{email}] 尚未完成完整登录授权 (未检测到有效的 Google 登录凭据)。")
 
 
 def main():
@@ -356,7 +405,7 @@ def main():
 
     accounts = get_configured_accounts()
     if not accounts:
-        print("[!] 请先在 accounts.json 中配置您的账号信息与密码！")
+        print(f"[!] 请先在 {config.get_accounts_file().name} 中配置您的账号信息与密码！")
         return
 
     if args.list:
@@ -366,12 +415,15 @@ def main():
     if args.all:
         for acc in accounts:
             if acc.get("enabled", True):
-                login_and_capture(acc, headless=args.headless)
+                if not config.is_account_authenticated(acc.get("email")):
+                    open_native_chrome_login(acc, and_deploy=False)
+                else:
+                    print(f"✅ 账号 [{acc.get('email')}] 已处于有效授权状态，跳过重复登录。")
         check_auth_status()
         return
 
-    # 读取 control.yml / control.json 默认参数
-    ctrl_file = config.get_control_file() if hasattr(config, "get_control_file") else (config.BASE_DIR / "control.yml")
+    # 读取 accounts.yml 控制参数
+    ctrl_file = config.get_control_file() if hasattr(config, "get_control_file") else config.get_accounts_file()
     target_from_cfg = None
     native_default = True
     if ctrl_file.exists():

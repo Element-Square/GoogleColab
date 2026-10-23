@@ -1,25 +1,62 @@
-- email: "devilxhtxasd@gmail.com"                                                                                                                                # 主账号登录邮箱: 用于 Google 登录识别与独立 Profile 隔离
-  password: "*963.*963."                                                                                                                                         # 账号登录凭据: 密码挑战时由程序自动键入提交
-  recovery_email: ""                                                                                                                                             # 安全验证凭据: 辅助邮箱 (若触发身份挑战自动填入)
-  totp_secret: ""                                                                                                                                                # 双重安全验证: 谷歌身份验证器密钥 (支持自动计算 TOTP 动态码)
-  notebook_url: "https://colab.research.google.com/drive/1nLsXx2EEy5O6MuC0VPGK9YzhzgPOMY2b?pli=1#updateTitle=true&folderId=127l1RW_nXqRiT1c3hSn77NTd8x7k-GiG"    # 专属笔记本链接: 首次部署成功后由系统自动回填持久化
-  target_hardware:                                                                                                                                               # 专属硬件候选梯队: 优先申请 A100，遇占自动回退
-    - "A100"                                                                                                                                                     # 首选硬件算力: A100 GPU (40GB 显存)
-    - "L4"                                                                                                                                                       # 备选硬件算力: L4 GPU (24GB 显存)
-    - "T4"                                                                                                                                                       # 兜底硬件算力: T4 GPU (16GB 显存)
-  high_ram: true                                                                                                                                                 # 专属内存策略: 开启高内存配置 (High-RAM 51GB)
-  enabled: false                                                                                                                                                  # 账号启用开关: true 参与调度部署 | false 禁用跳过
-  notes: "主号 A100 实例 2"                                                                                                                                       # 账号备忘标识: 用于看板与报表识别
+_description: "Google Colab 多账号自动化调度与参数控制配置文件"              # 配置文件说明: 顶层多账号调度控制描述标识
+global_settings:                                                          # 全局核心配置: 统一控制动作/算力/无头/保活等全局策略
+  action: "deploy"                                                        # 默认执行动作: deploy (自动部署) | login (登录) | terminate (释放会话停扣费) | status (状态监控)
+  headless: false                                                         # 浏览器无头模式: false (桌面可视化窗口) | true (后台静默执行)
+  auto_open_browser: true                                                 # 调起窗口模式: 优先在当前桌面直接调起真实 Google Chrome 独立窗口
+  target_hardware: ["G4", "A100", "L4", "T4"]                             # 硬件加速器梯队: 优先申请 G4(会员达95.6G)/A100(High-RAM达80G)，遇占自动回退
+  high_ram: true                                                          # 内存规格配置: 默认开启高内存模式 (High-RAM: 会员A100可拉满至80G显存)
+  code_allocation_strategy: "random"                                      # 路由分配策略: random (随机动态抽取，绝不与已有实例冲突)
+  random_code_allocation: true                                            # 随机分配开关: 开启随机动态调节，防止多账号并发冲突
+  deploy_code_file: "Ai 生图 视频/google colad 部署指南/Google Colab 部署 MiniMax-H3 + Qwen2.1.md" # 部署代码源路径: 包含 ComfyUI 与模型安装命令的 Markdown 文件
+  max_workers: 1                                                          # 部署最大并发数: 同时执行部署与调起浏览器的线程数量
+  keep_alive: true                                                        # 长连接保活开关: 是否注入心跳定时器防止 Colab 闲置自动断开
+  keep_alive_interval_sec: 60                                             # 保活心跳周期: 每次触发点击连接的时间间隔 (单位: 秒)
+  terminate_after_deploy: false                                           # 检测后断开会话: 部署与日志检测完成后自动释放远端会话停扣费
+  auto_drive_mount: true                                                  # 云端硬盘授权: 是否自动点击连接 Google 云端硬盘确认授权
+  page_timeout_sec: 120                                                   # 网页操作超时: 页面加载与关键 DOM 元素寻找最大等待时间 (秒)
+  monitor_timeout_sec: 900                                                # 部署监视超时: 包含模型下载与启动全流程最大监控等待时间 (秒)
+  proxy_server: ""                                                        # 本地代理服务: 本地科学上网代理地址 (留空则使用直连)
 
-- email: "equation.2468@gmail.com"                                                                                                                               # 主账号登录邮箱: 用于 Google 登录识别与独立 Profile 隔离
-  password: "magnet:?xt=urn:btih:"                                                                                                                               # 账号登录凭据: 密码挑战时由程序自动键入提交
-  recovery_email: ""                                                                                                                                             # 安全验证凭据: 辅助邮箱 (若触发身份挑战自动填入)
-  totp_secret: ""                                                                                                                                                # 双重安全验证: 谷歌身份验证器密钥 (支持自动计算 TOTP 动态码)
-  notebook_url: "https://colab.research.google.com/drive/1AEdM8zc8CVaeIlbFSUdxpLWSumqxMd44#updateTitle=true&folderId=1q0GkdKH7gLnK7FJTvdzRecoSrEdjA0tF"          # 专属笔记本链接: 首次部署成功后由系统自动回填持久化
-  target_hardware:                                                                                                                                               # 专属硬件候选梯队: 优先申请 A100，遇占自动回退
-    - "A100"                                                                                                                                                     # 首选硬件算力: A100 GPU (40GB 显存)
-    - "L4"                                                                                                                                                       # 备选硬件算力: L4 GPU (24GB 显存)
-    - "T4"                                                                                                                                                       # 兜底硬件算力: T4 GPU (16GB 显存)
-  high_ram: true                                                                                                                                                 # 专属内存策略: 开启高内存配置 (High-RAM 51GB)
-  enabled: true                                                                                                                                                 # 账号启用开关: true 参与调度部署 | false 禁用跳过
-  notes: "主号 A100 实例 1"                                                                                                                                       # 账号备忘标识: 用于看板与报表识别
+target_accounts: []                                                       # 目标账号过滤: 限定部署的账号列表 (留空 [] 代表执行全部可用账号)
+account_overrides: {}                                                     # 独立覆盖区: 留空 (已支持直接在下方各账号实体中内联个性化参数)
+
+accounts:                                                                 # 账号清单配置: 批量调度与环境隔离凭据列表
+  - email: "devilxhtxasd@gmail.com"                                       # 主账号登录邮箱: 用于 Google 登录识别与独立 Profile 隔离
+    password: "*963.*963."                                                # 账号登录凭据: 密码挑战时由程序自动键入提交
+    recovery_email: ""                                                    # 安全验证凭据: 辅助邮箱 (若触发身份挑战自动填入)
+    totp_secret: ""                                                       # 双重安全验证: 谷歌身份验证器密钥 (支持自动计算 TOTP 动态码)
+    notebook_url: " "                                                     # 专属笔记本链接: 首次部署成功后由系统自动回填持久化
+    deploy_code_file: ""                                                  # 专属代码文件: Markdown部署脚本源路径 (留空默认继承全局)
+    target_hardware: ["G4", "A100", "L4", "T4"]                           # 专属硬件候选梯队: 优先申请 G4(会员达95.6G)/A100(High-RAM达80G)，遇占自动回退
+    high_ram: true                                                        # 专属内存策略: 开启高内存配置 (High-RAM: 会员A100可达80G显存)
+    enabled: false                                                        # 账号启用开关: true 参与调度部署 | false 禁用跳过
+
+  - email: "equation.2468@gmail.com"                                      # 主账号登录邮箱: 用于 Google 登录识别与独立 Profile 隔离
+    password: "magnet:?xt=urn:btih:"                                      # 账号登录凭据: 密码挑战时由程序自动键入提交
+    recovery_email: ""                                                    # 安全验证凭据: 辅助邮箱 (若触发身份挑战自动填入)
+    totp_secret: ""                                                       # 双重安全验证: 谷歌身份验证器密钥 (支持自动计算 TOTP 动态码)
+    notebook_url: " "                                                     # 专属笔记本链接: 首次部署成功后由系统自动回填持久化
+    deploy_code_file: ""                                                  # 专属代码文件: Markdown部署脚本源路径 (留空默认继承全局)
+    target_hardware: ["G4", "A100", "L4", "T4"]                           # 专属硬件候选梯队: 优先申请 G4(会员达95.6G)/A100(High-RAM达80G)，遇占自动回退
+    high_ram: true                                                        # 专属内存策略: 开启高内存配置 (High-RAM: 会员A100可达80G显存)
+    enabled: false                                                        # 账号启用开关: true 参与调度部署 | false 禁用跳过
+
+  - email: "ruperucswf619@gmail.com"                                      # 主账号登录邮箱: 用于 Google 登录识别与独立 Profile 隔离
+    password: "HwBG48-m!DhI$Ct:"                                          # 账号登录凭据: 密码挑战时由程序自动键入提交
+    recovery_email: ""                                                    # 安全验证凭据: 辅助邮箱 (若触发身份挑战自动填入)
+    totp_secret: ""                                                       # 双重安全验证: 谷歌身份验证器密钥 (支持自动计算 TOTP 动态码)
+    notebook_url: " "                                                     # 专属笔记本链接: 首次部署成功后由系统自动回填持久化
+    deploy_code_file: ""                                                  # 专属代码文件: Markdown部署脚本源路径 (留空默认继承全局)
+    target_hardware: ["G4", "A100", "L4", "T4"]                           # 专属硬件候选梯队: 优先申请 G4(会员达95.6G)/A100(High-RAM达80G)，遇占自动回退
+    high_ram: true                                                        # 专属内存策略: 开启高内存配置 (High-RAM: 会员A100可达80G显存)
+    enabled: false                                                        # 账号启用开关: true 参与调度部署 | false 禁用跳过
+
+  - email: "element.erc@gmail.com"                                        # 主账号登录邮箱: 用于 Google 登录识别与独立 Profile 隔离
+    password: "gg1999`=$xia~!@#"                                          # 账号登录凭据: 密码挑战时由程序自动键入提交
+    recovery_email: ""                                                    # 安全验证凭据: 辅助邮箱 (若触发身份挑战自动填入)
+    totp_secret: ""                                                       # 双重安全验证: 谷歌身份验证器密钥 (支持自动计算 TOTP 动态码)
+    notebook_url: " "                                                     # 专属笔记本链接: 首次部署成功后由系统自动回填持久化
+    deploy_code_file: ""                                                  # 专属代码文件: Markdown部署脚本源路径 (留空默认继承全局)
+    target_hardware: ["G4", "A100", "L4", "T4"]                           # 专属硬件候选梯队: 优先申请 G4(会员达95.6G)/A100(High-RAM达80G)，遇占自动回退
+    high_ram: true                                                        # 专属内存策略: 开启高内存配置 (High-RAM: 会员A100可达80G显存)
+    enabled: true                                                         # 账号启用开关: true 参与调度部署 | false 禁用跳过

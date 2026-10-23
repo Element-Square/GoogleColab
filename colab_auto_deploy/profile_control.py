@@ -27,7 +27,7 @@ from login_helper import get_configured_accounts, check_auth_status, open_native
 
 
 def load_control_config(file_path: Optional[Path] = None) -> Dict[str, Any]:
-    """读取 control.yml / control.json 配置文件，若不存在则返回标准默认配置"""
+    """读取 accounts.yml 控制配置，若不存在则返回标准默认配置"""
     cfg_file = file_path or config.get_control_file()
     if not cfg_file.exists():
         default_cfg = {
@@ -35,7 +35,7 @@ def load_control_config(file_path: Optional[Path] = None) -> Dict[str, Any]:
                 "action": "deploy",
                 "headless": False,
                 "auto_open_browser": True,
-                "target_hardware": ["A100", "L4", "T4"],
+                "target_hardware": getattr(config, "DEFAULT_TARGET_HARDWARE", ["G4", "A100", "L4", "T4"]),
                 "high_ram": True,
                 "code_allocation_strategy": "random",
                 "random_code_allocation": True,
@@ -46,10 +46,11 @@ def load_control_config(file_path: Optional[Path] = None) -> Dict[str, Any]:
                 "auto_drive_mount": True,
                 "page_timeout_sec": 120,
                 "monitor_timeout_sec": 900,
-                "proxy_server": getattr(config, "PROXY_SERVER", "http://127.0.0.1:10808")
+                "proxy_server": getattr(config, "PROXY_SERVER", "")
             },
             "target_accounts": [],
-            "account_overrides": {}
+            "account_overrides": {},
+            "accounts": []
         }
         try:
             import yaml
@@ -67,24 +68,75 @@ def load_control_config(file_path: Optional[Path] = None) -> Dict[str, Any]:
         return {}
 
 
-def get_merged_account_settings(cfg: Dict[str, Any], email: str, cli_overrides: Dict[str, Any]) -> Dict[str, Any]:
-    """合并三层配置：全局配置 -> 单账号个性化覆盖 (account_overrides) -> 命令行临时最高优先级覆盖"""
+def get_merged_account_settings(cfg: Dict[str, Any], email: str, cli_overrides: Dict[str, Any], account_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """合并四层配置：全局基线 (global_settings) -> 账号实体属性 (accounts) -> 独立覆盖区 (account_overrides) -> 命令行临时最高优先级覆盖"""
     settings = dict(cfg.get("global_settings", {}))
-    overrides = cfg.get("account_overrides", {}).get(email, {})
-    settings.update(overrides)
+    clean_email = email.strip().lower()
 
-    # 命令行临时覆盖（非 None 的项）
+    # 1. 若未显式传入 account_dict，尝试从 cfg["accounts"] 中检索匹配的账号对象 (忽略大小写与首尾空格)
+    if account_dict is None:
+        raw_accounts = cfg.get("accounts", [])
+        if isinstance(raw_accounts, list):
+            for acc in raw_accounts:
+                if isinstance(acc, dict) and str(acc.get("email", "")).strip().lower() == clean_email:
+                    account_dict = acc
+                    break
+
+    account_level_overrides = {}
+    # 2. 将账号自身内联定义的调度控制属性（如 headless, auto_open_browser, deploy_code_file 等）合并进 settings
+    if account_dict and isinstance(account_dict, dict):
+        credential_keys = {"email", "password", "recovery_email", "totp_secret", "notes"}
+        for k, v in account_dict.items():
+            if k not in credential_keys and v is not None:
+                # 若属性为字符串且留空 (如 deploy_code_file: "")，说明意图继承全局配置，不冲掉已有全局值
+                if isinstance(v, str) and not v.strip() and k in settings and str(settings[k]).strip():
+                    continue
+                # 若属性为列表且为空 (如 target_hardware: [])，保留全局算力候选
+                if isinstance(v, list) and not v and k in settings and settings[k]:
+                    continue
+                settings[k] = v
+                account_level_overrides[k] = v
+
+    # 3. 兼容传统独立的 account_overrides 覆盖区 (若存在且有匹配项，支持大小写容错)
+    raw_overrides = cfg.get("account_overrides", {})
+    if isinstance(raw_overrides, dict):
+        matched_overrides = {}
+        for ok, ov in raw_overrides.items():
+            if str(ok).strip().lower() == clean_email and isinstance(ov, dict):
+                matched_overrides = ov
+                break
+        for k, v in matched_overrides.items():
+            if v is not None:
+                if isinstance(v, str) and not v.strip() and k in settings and str(settings[k]).strip():
+                    continue
+                if isinstance(v, list) and not v and k in settings and settings[k]:
+                    continue
+                settings[k] = v
+                account_level_overrides[k] = v
+
+    # 4. 命令行临时覆盖（非 None 的项，最高优先级）
     for k, v in cli_overrides.items():
         if v is not None:
             settings[k] = v
 
-    # 规范化 headless 逻辑：命令行参数具有最高优先级
+    # 规范化 headless 与 auto_open_browser 优先级关系
+    # 优先级顺序：CLI 显式参数 > 账号专属覆盖项 > 全局默认值
     if cli_overrides.get("headless") is not None:
         settings["headless"] = bool(cli_overrides["headless"])
+        settings["auto_open_browser"] = not settings["headless"]
+    elif cli_overrides.get("auto_open_browser") is not None:
+        settings["auto_open_browser"] = bool(cli_overrides["auto_open_browser"])
+        settings["headless"] = not settings["auto_open_browser"]
+    elif "headless" in account_level_overrides and account_level_overrides["headless"] is not None:
+        settings["headless"] = bool(account_level_overrides["headless"])
+        settings["auto_open_browser"] = not settings["headless"]
+    elif "auto_open_browser" in account_level_overrides and account_level_overrides["auto_open_browser"] is not None:
+        settings["auto_open_browser"] = bool(account_level_overrides["auto_open_browser"])
+        settings["headless"] = not settings["auto_open_browser"]
     elif "auto_open_browser" in settings:
         settings["headless"] = not bool(settings["auto_open_browser"])
     elif "headless" in settings:
-        settings["headless"] = bool(settings["headless"])
+        settings["auto_open_browser"] = not bool(settings["headless"])
 
     return settings
 
@@ -101,7 +153,7 @@ def execute_status(cfg: Dict[str, Any]):
     print(f"📌 全局统一控制参数 ({cfg_name}):")
     print(f"  • 默认执行动作 (Action)  : {g.get('action', 'deploy')}")
     print(f"  • 自动打开浏览器窗口     : {'✅ 开启 (真实系统 Chrome 窗口直接弹出)' if auto_open else '❌ 关闭 (无头静默运行)'}")
-    print(f"  • 目标硬件算力 (GPU)     : {g.get('target_hardware', ['A100', 'L4', 'T4'])} (支持多选回退)")
+    print(f"  • 目标硬件算力 (GPU)     : {g.get('target_hardware', getattr(config, 'DEFAULT_TARGET_HARDWARE', ['G4', 'A100', 'L4', 'T4']))} (支持多选回退)")
     print(f"  • 默认高内存 (High-RAM)  : {'开启 (能选即选)' if g.get('high_ram', True) else '关闭'}")
     strat = g.get('code_allocation_strategy', 'random')
     print(f"  • 路由分配策略 (Strategy): {'🎲 随机动态挑选 (已占用绝不重复)' if strat == 'random' else '按序挑选 (避开已占用)'}")
@@ -116,8 +168,8 @@ def execute_status(cfg: Dict[str, Any]):
     else:
         print(f"  • 过滤器限定目标账号     : 全部已启用账号 ({acc_name})")
 
-    # 打印账号状态
-    check_auth_status()
+    # 打印账号状态 (复用已加载的 accounts 列表，避免二次读盘)
+    check_auth_status(cfg.get("accounts"))
 
     # 打印 Code 资源池状态
     st = code_pool.get_status()
@@ -187,16 +239,12 @@ def execute_terminate(
     - 若 target_session 指定: 仅关闭匹配该名称或序号的特定会话
     - 若 target_session 未指定: 一键释放目标账号名下的所有会话 (清空 GPU/CPU 算力占用并释放 Code)
     """
-    all_accounts = get_configured_accounts()
+    all_accounts = cfg.get("accounts") or get_configured_accounts()
     if not all_accounts:
         print(f"[!] 未在 {config.get_accounts_file().name} 中找到任何账号配置！")
         return
 
-    if target_emails:
-        active_accounts = [a for a in all_accounts if a.get("email") in target_emails]
-    else:
-        active_accounts = [a for a in all_accounts if a.get("enabled", True)]
-
+    active_accounts = config.filter_accounts(all_accounts, target_emails=target_emails, only_enabled=True)
     if not active_accounts:
         print("[!] 没有符合条件的已启用账号！")
         return
@@ -263,11 +311,8 @@ def execute_list_sessions(
     workers: Optional[int] = None
 ):
     """并发查询并列出各账号下当前所有正在进行的会话"""
-    all_accounts = get_configured_accounts()
-    if target_emails:
-        active_accounts = [a for a in all_accounts if a.get("email") in target_emails]
-    else:
-        active_accounts = [a for a in all_accounts if a.get("enabled", True)]
+    all_accounts = cfg.get("accounts") or get_configured_accounts()
+    active_accounts = config.filter_accounts(all_accounts, target_emails=target_emails, only_enabled=True)
 
     max_workers = workers or len(active_accounts) or 1
     print("\n" + "=" * 75)
@@ -280,29 +325,33 @@ def execute_list_sessions(
             for acc in active_accounts
         }
         for future in as_completed(future_map):
-            email, sessions = future.result()
-            print(f"\n📋 账号: [{email}]")
-            if not sessions:
-                print("  ℹ️ 暂无正在进行的会话 (当前未消耗算力点数)")
-            else:
-                for s in sessions:
-                    cur_tag = " [当前会话]" if s.get("is_current") else ""
-                    print(f"  • [{s.get('index')}] {s.get('name')}{cur_tag} | 算力: {s.get('hardware')} | 详情: {s.get('raw_text')}")
+            acc_email = future_map[future]
+            try:
+                email, sessions = future.result()
+                print(f"\n📋 账号: [{email}]")
+                if not sessions:
+                    print("  ℹ️ 暂无正在进行的会话 (当前未消耗算力点数)")
+                else:
+                    for s in sessions:
+                        cur_tag = " [当前会话]" if s.get("is_current") else ""
+                        print(f"  • [{s.get('index')}] {s.get('name')}{cur_tag} | 算力: {s.get('hardware')} | 详情: {s.get('raw_text')}")
+            except Exception as e:
+                print(f"\n❌ [{acc_email}] 查询会话异常: {e}")
+
     print("\n" + "=" * 75 + "\n")
 
 
 def execute_login(cfg: Dict[str, Any], target_emails: Optional[List[str]] = None, native: bool = True):
     """为指定账号执行登录授权捕获"""
-    accounts = get_configured_accounts()
-    if not accounts:
+    all_accounts = cfg.get("accounts") or get_configured_accounts()
+    if not all_accounts:
         print(f"[!] {config.get_accounts_file().name} 中未发现任何账号，请先配置。")
         return
 
-    # 筛选账号
-    if target_emails:
-        to_login = [a for a in accounts if a.get("email") in target_emails]
-    else:
-        to_login = [a for a in accounts if a.get("enabled", True)]
+    to_login = config.filter_accounts(all_accounts, target_emails=target_emails, only_enabled=True)
+    if not to_login:
+        print(f"[!] 未找到匹配的登录账号 (指定过滤: {target_emails})！")
+        return
 
     print(f"\n🔑 开始执行账号登录流程 (账号数: {len(to_login)}, 模式: {'原生Chrome安全模式' if native else 'Playwright自动化'})...")
     for acc in to_login:
@@ -320,12 +369,16 @@ def run_worker_task(acc_info: Dict[str, Any], settings: Dict[str, Any]) -> Dict[
     nb_url = acc_info.get("notebook_url", "").strip() or settings.get("notebook_url", "").strip()
     headless = settings.get("headless", True)
     
-    gpu_target = acc_info.get("target_hardware") or settings.get("target_hardware", ["A100", "L4", "T4"])
+    gpu_target = acc_info.get("target_hardware") or settings.get("target_hardware", getattr(config, "DEFAULT_TARGET_HARDWARE", ["G4", "A100", "L4", "T4"]))
     high_ram = acc_info.get("high_ram") if "high_ram" in acc_info else settings.get("high_ram", True)
     monitor_timeout = settings.get("monitor_timeout_sec", 900)
     keep_alive = settings.get("keep_alive", True)
 
-    code_file = settings.get("deploy_code_file") or getattr(config, "DEFAULT_DEPLOY_CODE_FILE", None)
+    code_file = (
+        (acc_info.get("deploy_code_file") or "").strip()
+        or (settings.get("deploy_code_file") or "").strip()
+        or getattr(config, "DEFAULT_DEPLOY_CODE_FILE", None)
+    )
     if nb_url:
         nb_disp = f"账号专属笔记本: {nb_url[:40]}..."
     else:
@@ -336,6 +389,27 @@ def run_worker_task(acc_info: Dict[str, Any], settings: Dict[str, Any]) -> Dict[
 
     hw_disp = gpu_target if isinstance(gpu_target, list) else [gpu_target]
     print(f"\n🚀 [{email}] 调度启动: GPU候选={hw_disp} | High-RAM={high_ram} | 路由策略={code_strategy} | Headless={headless} | 目标={nb_disp}")
+
+    # 前置安全认证拦截：严防在未登录时调起带 CDP 的自动化控制器导致触发 Google「此浏览器或应用可能不安全」
+    if not config.is_account_authenticated(email):
+        print(f"\n⚠️ 账号 [{email}] 尚未授权登录 (未检测到有效 Google 核心会话凭据)！")
+        print(f"🚀 正在为您自动调起桌面原生 Chrome 进行安全登录 (防拦截安全模式)...")
+        from login_helper import open_native_chrome_login
+        open_native_chrome_login(acc_info, and_deploy=False)
+        if not config.is_account_authenticated(email):
+            print(f"❌ 账号 [{email}] 未完成安全登录授权，已跳过本次部署任务！")
+            return {
+                "account": email,
+                "status": "Unauthenticated",
+                "code": "N/A",
+                "url": "N/A",
+                "real_gpu": "N/A",
+                "real_vram": 0,
+                "real_ram": 0,
+                "units_status": "未授权",
+                "error": "账号未登录 Google"
+            }
+
     controller = ColabController(
         email=email,
         notebook_url=nb_url,
@@ -409,28 +483,27 @@ def run_worker_task(acc_info: Dict[str, Any], settings: Dict[str, Any]) -> Dict[
             "error": str(e)
         }
     finally:
-        terminate_after_deploy = settings.get("terminate_after_deploy", False)
-        if success and keep_alive and not terminate_after_deploy:
-            # 成功且保活：保持真实桌面 Chrome 窗口与页面内心跳运行，断开 Playwright 释放线程环境，确保后续账号顺畅调度
-            controller.close(keep_chrome=True, release_code=False)
-        else:
-            # 释放会话完成、失败或无需保活：清理窗口并释放 Code 资源
-            controller.close(keep_chrome=False, release_code=True)
+        if controller is not None:
+            terminate_after_deploy = settings.get("terminate_after_deploy", False)
+            if success and keep_alive and not terminate_after_deploy:
+                # 成功且保活：保持真实桌面 Chrome 窗口与页面内心跳运行，断开 Playwright 释放线程环境，确保后续账号顺畅调度
+                controller.close(keep_chrome=True, release_code=False)
+            else:
+                # 释放会话完成、失败或无需保活：清理窗口并释放 Code 资源
+                controller.close(keep_chrome=False, release_code=True)
+
 
 
 def execute_deploy(cfg: Dict[str, Any], cli_overrides: Dict[str, Any]):
     """执行批量并发/单账号部署调度"""
-    all_accounts = get_configured_accounts()
+    all_accounts = cfg.get("accounts") or get_configured_accounts()
     if not all_accounts:
         print(f"[!] 未在 {config.get_accounts_file().name} 中找到任何账号配置！")
         return
 
     # 1. 过滤要执行的账号
     target_filter = cli_overrides.get("target_accounts") or cfg.get("target_accounts", [])
-    if target_filter:
-        active_accounts = [a for a in all_accounts if a.get("email") in target_filter]
-    else:
-        active_accounts = [a for a in all_accounts if a.get("enabled", True)]
+    active_accounts = config.filter_accounts(all_accounts, target_emails=target_filter, only_enabled=True)
 
     if not active_accounts:
         print(f"[!] 没有符合调度条件的已启用账号 (筛选器: {target_filter})！")
@@ -448,12 +521,23 @@ def execute_deploy(cfg: Dict[str, Any], cli_overrides: Dict[str, Any]):
     if pool_status['available_count'] < len(active_accounts):
         print(f"[WARN] 警告：当前可用路由 Code ({pool_status['available_count']}) 少于调度账号数 ({len(active_accounts)})！")
 
+    # 提前为所有未认证账号引导安全登录（单线程依次完成，防并发冲突与 Google 拦截）
+    unauth_accs = [a for a in active_accounts if not config.is_account_authenticated(a.get("email"))]
+    if unauth_accs:
+        print(f"\n⚠️ 检测到有 {len(unauth_accs)} 个待部署账号尚未完成安全登录授权:")
+        for ua in unauth_accs:
+            print(f"   • {ua.get('email')}")
+        print("🚀 正在为您调起原生 Chrome 窗口进行安全登录 (防拦截模式)...")
+        from login_helper import open_native_chrome_login
+        for ua in unauth_accs:
+            open_native_chrome_login(ua, and_deploy=False)
+
     results = []
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         future_to_acc = {}
         for acc in active_accounts:
             email = acc.get("email")
-            merged_settings = get_merged_account_settings(cfg, email, cli_overrides)
+            merged_settings = get_merged_account_settings(cfg, email, cli_overrides, acc)
             future = executor.submit(run_worker_task, acc, merged_settings)
             future_to_acc[future] = email
 
@@ -497,7 +581,7 @@ def execute_deploy(cfg: Dict[str, Any], cli_overrides: Dict[str, Any]):
 
 def main():
     parser = argparse.ArgumentParser(description="Google Colab 参数化综合调度控制程序 (Profile Control)")
-    parser.add_argument("--config", "-c", type=str, default=str(config.get_control_file()), help="指定控制参数文件路径 (默认: control.yml)")
+    parser.add_argument("--config", "-c", type=str, default=str(config.get_control_file()), help="指定控制参数文件路径 (默认: accounts.yml)")
     parser.add_argument("--action", "-a", type=str, choices=["deploy", "login", "status", "release", "terminate", "list-sessions"], help="覆盖执行动作: deploy | login | status | release | terminate | list-sessions")
     parser.add_argument("--account", "-u", type=str, action="append", default=None, help="限定执行的目标账号邮箱 (可多次指定)")
     parser.add_argument("--session", "-s", type=str, default=None, help="若为 terminate 动作，指定要关闭的特定会话名称或序号 (未指定则一键释放全部会话)")

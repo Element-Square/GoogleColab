@@ -45,6 +45,7 @@ import config
 from code_pool import code_pool
 import code_extractor
 from desktop_launcher import launch_on_default_desktop, DesktopProcess
+from login_helper import auto_fill_login
 
 logging.basicConfig(
     level=logging.INFO,
@@ -103,10 +104,11 @@ def update_account_notebook_url(email: str, notebook_url: str):
         delimiter = "- email:" if "- email:" in content else ('{"email":' if '{"email":' in content else None)
 
         def _format_yaml_line(raw_match):
+            indent = raw_match.group(1) or "    "
             val = f'"{notebook_url}"'
-            code_part = f'  notebook_url: {val}'
+            code_part = f'{indent}notebook_url: {val}'
             comment_part = raw_match.group(2).strip()
-            padded = config.pad_to(code_part, 161)
+            padded = config.pad_to(code_part, 74)
             return f"{padded}{comment_part}"
 
         if delimiter:
@@ -157,14 +159,15 @@ class ColabController:
         self.deploy_code_file = deploy_code_file or config.DEFAULT_DEPLOY_CODE_FILE
         
         # 显卡多选与回退优先级列表
-        raw_hw = target_hardware or getattr(config, "TARGET_HARDWARE", ["A100", "L4", "T4"])
+        default_hw = getattr(config, "DEFAULT_TARGET_HARDWARE", ["G4", "A100", "L4", "T4"])
+        raw_hw = target_hardware or default_hw
         if isinstance(raw_hw, list):
             self.target_hardware_list = [h.strip() for h in raw_hw if h]
         elif isinstance(raw_hw, str):
             self.target_hardware_list = [h.strip() for h in raw_hw.split(",") if h.strip()]
         else:
-            self.target_hardware_list = ["A100", "L4", "T4"]
-        self.target_hardware = self.target_hardware_list[0] if self.target_hardware_list else "A100"
+            self.target_hardware_list = list(default_hw)
+        self.target_hardware = self.target_hardware_list[0] if self.target_hardware_list else "G4"
 
         self.high_ram = high_ram
         self.code_strategy = code_strategy
@@ -247,29 +250,31 @@ class ColabController:
         from login_helper import wait_for_profile_unlocked
         wait_for_profile_unlocked(self.profile_dir)
 
-        # 寻找真实系统 Google Chrome 路径
-        chrome_candidates = [
-            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-            shutil.which("chrome"),
-            shutil.which("google-chrome"),
-        ]
-        chrome_path = next((p for p in chrome_candidates if p and Path(p).exists()), None)
+        # 寻找真实系统 Google Chrome 路径 (复用带单例缓存的全局查找)
+        chrome_path = config.find_chrome_executable()
+
+        # 智能防护：如果该笔记本 URL 与其他已配置账号完全相同且非空，判定为跨账号复制粘贴残留冲突
+        if self.notebook_url and not self.is_notebook_missing():
+            try:
+                from login_helper import get_configured_accounts
+                for acc in get_configured_accounts():
+                    if acc.get("email") != self.email and acc.get("notebook_url", "").strip() == self.notebook_url:
+                        logger.warning(
+                            f"⚠️ 账号 [{self.email}] 的 notebook_url 与账号 [{acc.get('email')}] 完全相同！\n"
+                            f"   由于 Google Drive 笔记本权限独立隔离，跨账号无法直接访问，已自动重置为空并触发新建专属笔记本！"
+                        )
+                        self.notebook_url = ""
+                        break
+            except Exception as e:
+                logger.debug(f"检查重复笔记本 URL 略过: {e}")
 
         target_dest = self.notebook_url if not self.is_notebook_missing() else "https://colab.research.google.com/#create=true"
         init_target = f"https://accounts.google.com/ServiceLogin?continue={target_dest}"
 
         if not self.headless and chrome_path:
             # 原生 Chrome + CDP 模式：桌面直接弹出真实 Chrome 窗口，100% 杜绝 Google 安全拦截
-            def _get_free_port():
-                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                s.bind(('127.0.0.1', 0))
-                p = s.getsockname()[1]
-                s.close()
-                return p
-
             self._ensure_profile_cookie_settings()
-            cdp_port = _get_free_port()
+            cdp_port = config.get_free_port()
             cmd = [
                 str(chrome_path),
                 f"--user-data-dir={self.profile_dir.resolve()}",
@@ -399,226 +404,95 @@ class ColabController:
                     return False
 
             if self._check_notebook_not_found():
-                logger.warning(f"检测到笔记本页面无法打开 (404/文件不存在)，自动切换至从代码文件新建并部署！")
+                logger.warning(f"检测到笔记本页面无法打开 (404/文件不存在/无访问权限)，自动清空旧 URL 并切换至新建专属笔记本！")
+                self.notebook_url = ""
                 return self.create_and_populate_notebook()
 
             logger.info("已成功进入现有 Colab 笔记本页面！")
+            # 优先配置硬件加速器 (先选择 GPU 与 High-RAM，再部署同步代码)
+            logger.info("⚡ [执行顺序] 先配置 GPU 硬件加速器，再校准同步部署代码...")
+            self.check_and_set_hardware_accelerator(targets=self.target_hardware_list, high_ram=self.high_ram)
+            time.sleep(1)
+
             # 自动同步并校准现有笔记本单元格，确保与部署文档 100% 对齐且无格式错误
             self.sync_existing_notebook_cells()
             return True
 
     def _try_step_fill_login(self, page: Page, account: Dict[str, Any]) -> bool:
-        """
-        动态感知 Google 登录页面阶段并执行自动填写与步骤输出：
-        步骤 1: 账号邮箱输入与下一步
-        步骤 2: 密码输入与下一步
-        步骤 3: 辅助邮箱验证
-        步骤 4: TOTP 两步验证 / 跳过非阻断提示
-        """
-        email = account.get("email", "")
-        password = account.get("password", "")
-        recovery_email = account.get("recovery_email", "")
-        totp_secret = account.get("totp_secret", "")
+        """复用 login_helper.auto_fill_login 通用登录交互逻辑，消除冗余代码"""
+        return auto_fill_login(page, account)
 
-        try:
-            # 优先检查账号选择器 (accountchooser 页面，点击匹配的账号)
-            if email:
-                acc_item = page.locator(f'div[data-email="{email}"], div[data-identifier="{email}"], li:has-text("{email}"), div[role="link"]:has-text("{email}")').first
-                if acc_item.count() > 0 and acc_item.is_visible():
-                    print(f"\n👉 [登录步骤 0/3] 检测到账号选择列表，自动点击目标账号: {email} ...")
-                    logger.info(f"👉 [登录步骤 0/3] 检测到账号选择列表，自动点击目标账号: {email} ...")
-                    acc_item.click()
-                    time.sleep(2)
-                    return True
-
-            # 优先检查密码输入框 (Google v3 challenge/pwd)
-            pwd_input_check = page.locator('input[type="password"], input[name="Passwd"], input[name="password"]').first
-            if pwd_input_check.count() > 0 and pwd_input_check.is_visible():
-                curr_pwd = pwd_input_check.input_value()
-                if curr_pwd != password and password:
-                    print(f"\n👉 [登录步骤 2/3] 检测到密码输入框，正在自动填入密码并提交...")
-                    logger.info(f"👉 [登录步骤 2/3] 检测到密码输入框，正在自动填入密码并提交...")
-                    pwd_input_check.click()
-                    time.sleep(0.2)
-                    pwd_input_check.fill(password)
-                    time.sleep(0.5)
-                    pwd_next = page.locator('#passwordNext button, #passwordNext, button:has-text("下一步"), button:has-text("Next")').first
-                    if pwd_next.count() > 0 and pwd_next.is_visible():
-                        pwd_next.click()
-                    else:
-                        pwd_input_check.press("Enter")
-                    print("  ✓ 已成功提交密码，正在验证凭据并等待页面跳转...\n")
-                    logger.info("  ✓ 已成功提交密码，正在验证凭据并等待页面跳转...")
-                    time.sleep(2)
-                    return True
-
-            # 检查 TOTP 两步验证 (若账号配置了 totp_secret)
-            totp_input = page.locator('input#totpPin, input[type="tel"][name="Pin"], input[name="totpPin"]').first
-            if totp_input.count() > 0 and totp_input.is_visible() and totp_secret:
-                try:
-                    import pyotp
-                    totp = pyotp.TOTP(totp_secret.replace(" ", ""))
-                    code = totp.now()
-                    print(f"\n👉 [登录步骤] 检测到动态验证码要求，自动计算并填入 TOTP: {code} ...")
-                    logger.info(f"👉 [登录步骤] 检测到动态验证码要求，自动计算并填入 TOTP: {code} ...")
-                    totp_input.fill(code)
-                    time.sleep(0.5)
-                    page.locator('button:has-text("下一步"), button:has-text("Next")').first.click()
-                    time.sleep(2)
-                    return True
-                except Exception as e:
-                    logger.warning(f"TOTP 计算/填入异常: {e}")
-
-            # 检查账号/邮箱输入框 (尚未填入或不在密码阶段)
-            email_input = page.locator('input[type="email"], #identifierId').first
-            if email_input.count() > 0 and email_input.is_visible():
-                curr_val = email_input.input_value().strip()
-                if curr_val != email:
-                    print(f"\n👉 [登录步骤 1/3] 检测到账号输入框，自动填入: {email} ...")
-                    logger.info(f"👉 [登录步骤 1/3] 检测到账号输入框，自动填入: {email} ...")
-                    email_input.click()
-                    time.sleep(0.2)
-                    email_input.fill(email)
-                    time.sleep(0.5)
-                    next_btn = page.locator('#identifierNext button, #identifierNext, button:has-text("下一步"), button:has-text("Next")').first
-                    if next_btn.count() > 0 and next_btn.is_visible():
-                        next_btn.click()
-                    else:
-                        email_input.press("Enter")
-                    print("  ✓ 已提交账号，正在等待密码输入框渲染...\n")
-                    logger.info("  ✓ 已提交账号，正在等待密码输入框渲染...")
-                    time.sleep(2)
-                    return True
-
-            # 步骤 3: 辅助邮箱验证
-            if recovery_email:
-                rec_option = page.locator('div[data-challengetype="12"], div:has-text("确认您的辅助邮箱"), div:has-text("Confirm your recovery email")').first
-                if rec_option.count() > 0 and rec_option.is_visible():
-                    print(f"\n👉 [登录步骤 3/3] 触发辅助邮箱验证选项，正在点击确认...")
-                    logger.info(f"👉 [登录步骤 3/3] 触发辅助邮箱验证选项，正在点击确认...")
-                    rec_option.click()
-                    time.sleep(2)
-
-                rec_input = page.locator('input#knowledge-preregistered-email-response, input[name="knowledgePreregisteredEmailResponse"]').first
-                if rec_input.count() > 0 and rec_input.is_visible():
-                    curr_rec = rec_input.input_value().strip()
-                    if curr_rec != recovery_email:
-                        print(f"\n👉 [登录步骤 3/3] 自动填入辅助邮箱: {recovery_email} ...")
-                        logger.info(f"👉 [登录步骤 3/3] 自动填入辅助邮箱: {recovery_email} ...")
-                        rec_input.click()
-                        time.sleep(0.2)
-                        rec_input.fill(recovery_email)
-                        time.sleep(0.5)
-                        page.locator('button:has-text("下一步"), button:has-text("Next")').first.click()
-                        print("  ✓ 已提交辅助邮箱验证！\n")
-                        logger.info("  ✓ 已提交辅助邮箱验证！")
-                        time.sleep(2)
-                        return True
-
-            # 跳过非阻断提示 (例如暂不添加地址、暂不设置密钥等)
-            for dismiss_text in ["以后再说", "暂不", "Not now", "Skip", "跳过"]:
-                dismiss_btn = page.locator(f'button:has-text("{dismiss_text}"), span:has-text("{dismiss_text}")').first
-                if dismiss_btn.count() > 0 and dismiss_btn.is_visible():
-                    print(f"ℹ️ 自动跳过非阻断提示: [{dismiss_text}]")
-                    logger.info(f"ℹ️ 自动跳过非阻断提示: [{dismiss_text}]")
-                    dismiss_btn.click()
-                    time.sleep(1)
-                    return True
-
-        except Exception as e:
-            logger.debug(f"动态尝试填写步骤略过: {e}")
-        return False
 
     def _handle_login_redirect(self) -> bool:
-        """处理跳转到 Google 登录页面的逻辑"""
-        logger.info("检测到尚未登录或登录态过期，正在引导登录...")
+        """处理跳转到 Google 登录页面的逻辑 (避免在 CDP 调试模式下直接操作 Google Accounts 触发安全拦截)"""
+        logger.info(f"检测到账号 [{self.email}] 尚未登录或登录态过期...")
+        print("\n" + "=" * 70)
+        print(f"⚠️ 检测到账号 [{self.email}] Google 登录凭据缺失或已失效！")
+        print("💡 说明: Google 登录页面会检测并拦截 CDP 调试端口 (提示「此浏览器或应用可能不安全」)")
+        print("🚀 系统正在自动安全关闭调试窗口，并切换至【原生安全 Chrome 窗口】为您完成登录授权...")
+        print("=" * 70 + "\n")
 
-        # 尝试自动从 accounts.json 读取并辅助填写
-        from login_helper import get_configured_accounts
+        # 安全关闭当前的 CDP 浏览器实例，释放 profile 锁
+        self.close(keep_chrome=False, release_code=False)
+
+        from login_helper import open_native_chrome_login, get_configured_accounts
         accounts = get_configured_accounts()
-        target_acc = next((a for a in accounts if a.get("email") == self.email), None)
+        target_acc = next((a for a in accounts if a.get("email") == self.email), {"email": self.email})
 
-        if target_acc:
-            self._try_step_fill_login(self.page, target_acc)
+        open_native_chrome_login(target_acc, and_deploy=False)
 
-        if not self.headless:
-            print("\n" + "=" * 70)
-            print("🔑 【Google 账号登录授权提醒】")
-            print(f"🖥️ 真实 Chrome 浏览器窗口已直接在桌面打开！")
-            print(f"👉 目标账号: {self.email}")
-            print("👉 自动化程序正在后台执行账号与密码自动填入与跳转检测...")
-            print("🔄 系统正在实时检测并自动推进，完成后将立即继续全流程部署！")
-            print("=" * 70 + "\n")
-            if hasattr(self, "chrome_proc") and hasattr(self.chrome_proc, "focus"):
-                self.chrome_proc.focus()
-            from urllib.parse import urlparse
-            for step_i in range(150):
-                time.sleep(2)
-                try:
-                    for p in self.context.pages:
-                        curr = p.url
-                        host = urlparse(curr).netloc.lower()
-
-                        # 1. 成功判定：已成功进入 Colab (包含 /drive/ 或 #create=true 或 colab 域名且非登录拦截)
-                        if "colab.research.google.com" in host:
-                            self.page = p
-                            print(f"\n🎉 检测到已成功完成 Google 登录并接入 Colab (当前页面: {curr})！立即继续全流程部署...\n")
-                            logger.info(f"🎉 检测到已成功完成 Google 登录并接入 Colab (当前页面: {curr})！立即继续全流程部署...")
-                            time.sleep(2)
-                            return True
-
-                        # 2. 处理登录过程中的 SetSID 重定向或代理/网络导致的中间错误页
-                        # 凭据提交后常有区域重定向 (如 accounts.google.ru/SetSID) 因节点限制报 ERR_CONNECTION_CLOSED
-                        # 但实际上主 Google 凭据已写入 Chrome Profile，主动导航至 Colab 验证会话
-                        if "setsid" in curr.lower() or curr.startswith("chrome-error") or "chromewebdata" in host:
-                            if step_i >= 2:
-                                print(f"ℹ️ 检测到登录凭据同步状态 ({curr[:50]}...)，正在主动连入 Colab 验证会话...")
-                                logger.info(f"检测到登录凭据同步状态 ({curr[:50]}...)，正在主动连入 Colab 验证会话...")
-                                try:
-                                    p.goto("https://colab.research.google.com/#create=true", timeout=20000)
-                                    time.sleep(3)
-                                    if "colab.research.google.com" in p.url and "accounts.google" not in p.url:
-                                        self.page = p
-                                        print(f"\n🎉 验证成功！已直接接入 Colab: {p.url}\n")
-                                        logger.info(f"🎉 验证成功！已直接接入 Colab: {p.url}")
-                                        return True
-                                except Exception as e:
-                                    logger.debug(f"主动接入 Colab 探测: {e}")
-
-                        # 3. 如果还在 Google 登录体系，每隔 2 秒自动探查并填入当前阶段凭据（邮箱/密码/辅助邮箱/跳过）
-                        if ("accounts.google" in host or "google." in host or "signin" in curr) and target_acc:
-                            filled = self._try_step_fill_login(p, target_acc)
-                            if filled:
-                                time.sleep(3)
-
-                    if step_i % 5 == 0 and step_i > 0:
-                        print(f"⏳ [登录状态检测] 自动化监控与跳转检测中... (已等待 {step_i * 2}s)")
-                        logger.info(f"⏳ [登录状态检测] 自动化监控与跳转检测中... (已等待 {step_i * 2}s)")
-                except Exception as e:
-                    logger.debug(f"登录轮询检测异常: {e}")
-                    time.sleep(1)
-                    continue
-            logger.error(f"登录等待超时 (300秒未完成登录): {self.email}")
-            return False
+        if config.is_account_authenticated(self.email):
+            logger.info(f"✅ 账号 [{self.email}] 原生安全登录成功！正在重新启动 Colab 自动化部署...")
+            return self.start()
         else:
-            logger.error("无头模式下无法进行人工登录确认，请在 control.json 中设置 headless: false 或 auto_open_browser: true！")
+            logger.error(f"❌ 账号 [{self.email}] 未完成安全登录授权！")
             return False
 
     def _check_notebook_not_found(self) -> bool:
-        """检查当前页面是否提示笔记本不存在或 404"""
+        """检查当前页面是否提示笔记本不存在、404 或无访问权限 (例如跨账号私有笔记本未授权/显示 You need access)"""
         try:
+            curr_url = (self.page.url or "").lower()
+
+            # 1. 检查是否重定向到 Google Drive 权限申请或预览页面
+            if "drive.google.com" in curr_url and ("view" in curr_url or "request" in curr_url or "access" in curr_url or "folders" in curr_url):
+                logger.warning(f"⚠️ 当前页面停留在 Google Drive 而非 Colab 笔记本 (跨账号私有文件或未授权): {self.page.url}")
+                return True
+
+            # 2. 检查页面中是否存在权限申请按钮 (例如 You need access / Request access / 请求访问权限)
+            try:
+                req_btn = self.page.locator('button:has-text("Request access"), button:has-text("请求访问权限")').first
+                if req_btn.count() > 0 and req_btn.is_visible():
+                    logger.warning("⚠️ 检测到页面包含「Request access / 请求访问权限」申请按钮，当前账号无权打开此笔记本！")
+                    return True
+            except Exception:
+                pass
+
+            # 3. 检查页面文本特征
             body_text = self.page.inner_text("body", timeout=3000)
-            missing_signals = [
+            missing_or_forbidden_signals = [
+                # 404 / 文件不存在
                 "找不到笔记本",
                 "无法打开笔记本",
                 "Google 云端硬盘中的文件不存在",
                 "Notebook not found",
                 "File does not exist",
                 "404 Not Found",
-                "The requested URL was not found"
+                "The requested URL was not found",
+                # 权限不足 / 跨账号私有文件拦截
+                "You need access",
+                "Request access",
+                "switch to an account with access",
+                "您需要访问权限",
+                "请求访问权限",
+                "或者切换到拥有访问权限的帐号",
+                "切换到有访问权限的账号",
+                "Access denied",
+                "Permission denied",
+                "未授权访问"
             ]
-            for sig in missing_signals:
-                if sig in body_text:
+            for sig in missing_or_forbidden_signals:
+                if sig.lower() in body_text.lower():
+                    logger.warning(f"⚠️ 检测到笔记本页面无法打开或权限不足信号: [{sig}]")
                     return True
         except Exception:
             pass
@@ -726,7 +600,7 @@ class ColabController:
 
         # 3. 打开 Colab 新建笔记本页面
         create_url = "https://colab.research.google.com/#create=true"
-        if not ("colab.research.google.com" in self.page.url and ("drive" in self.page.url or "#create=true" in self.page.url)):
+        if "#create=true" not in self.page.url:
             logger.info(f"正在导航至 Colab 创建入口: {create_url}")
             self.page.goto(create_url, timeout=config.PAGE_TIMEOUT_SEC * 1000, wait_until="load")
 
@@ -770,11 +644,11 @@ class ColabController:
             except Exception:
                 pass
 
-            # 检查笔记本或编辑器是否就绪
-            if "colab.research.google.com/drive/" in curr_url or "Untitled" in title:
+            # 检查笔记本或编辑器是否就绪 (已生成有效 Drive 实例且脱离 #create=true)
+            if "colab.research.google.com/drive/" in curr_url and "#create=true" not in curr_url:
                 is_ready = True
                 break
-            if self.page.locator('div.view-lines, div.monaco-editor, colab-cell').first.is_visible():
+            if ("Untitled" in title or self.page.locator('div.view-lines, div.monaco-editor, colab-cell').first.is_visible()) and "#create=true" not in curr_url:
                 is_ready = True
                 break
 
@@ -788,7 +662,12 @@ class ColabController:
         update_account_notebook_url(self.email, self.notebook_url)
         time.sleep(2)
 
-        # 4. 向笔记本中注入各个代码单元格
+        # 4. 【执行顺序】在注入部署代码前，优先锁定并切换至 GPU 运行时
+        logger.info("⚡ [执行顺序] 先配置 GPU 硬件加速器，再写入部署代码单元格...")
+        self.check_and_set_hardware_accelerator(targets=self.target_hardware_list, high_ram=self.high_ram)
+        time.sleep(1)
+
+        # 5. 向笔记本中注入各个代码单元格
         inject_ok = self._inject_cells_into_editor(cells)
         if not inject_ok:
             logger.error("❌ 向 Colab 单元格注入代码失败！")
@@ -931,12 +810,22 @@ class ColabController:
 
     def ensure_colab_page(self):
         """确保 self.page 始终指向真正的 Colab 笔记本页面，防止被新开标签页 (如 ComfyUI 前端) 冲掉"""
+        if self.page and not self.page.is_closed():
+            try:
+                if "colab.research.google.com" in (self.page.url or ""):
+                    return self.page
+            except Exception:
+                pass
         if self.context:
             for p in self.context.pages:
-                if "colab.research.google.com" in p.url and not p.is_closed():
-                    self.page = p
-                    return p
+                try:
+                    if not p.is_closed() and "colab.research.google.com" in (p.url or ""):
+                        self.page = p
+                        return p
+                except Exception:
+                    pass
         return self.page
+
 
     def detect_actual_hardware_from_page(self) -> Dict[str, Any]:
         """
@@ -974,7 +863,7 @@ class ColabController:
                             const sRoot = s.shadowRoot;
                             if (sRoot) {
                                 const cur = (sRoot.querySelector('.current')?.innerText || sRoot.textContent || '').trim();
-                                const match = cur.match(/([\d\.]+)\s*\/\s*([\d\.]+)\s*GB/i);
+                                const match = cur.match(/([0-9.]+)\s*\/\s*([0-9.]+)\s*GB/i);
                                 if (match) {
                                     const used = parseFloat(match[1]);
                                     const total = parseFloat(match[2]);
@@ -993,20 +882,29 @@ class ColabController:
                         });
                     }
 
-                    // 2. 根据真实 GPU 显存容量判定真实显卡型号
-                    const vram = result.gpu_vram_total_gb;
-                    if (vram >= 75.0) {
-                        result.gpu_name = 'NVIDIA A100-SXM4-80GB';
-                    } else if (vram >= 38.0) {
-                        result.gpu_name = 'NVIDIA A100-SXM4-40GB';
-                    } else if (vram >= 20.0) {
-                        result.gpu_name = 'NVIDIA L4 (24GB)';
-                    } else if (vram >= 14.0) {
-                        result.gpu_name = 'Tesla T4 (15GB/16GB)';
-                    } else if (vram > 0) {
-                        result.gpu_name = `其他 GPU (${vram} GB)`;
-                    } else {
-                        result.gpu_name = 'CPU 纯计算实例 (无 GPU)';
+                    // 2. 根据真实 GPU 显存容量或标签判定真实显卡型号
+                    if (result.raw_hardware_label) {
+                        const lbl = result.raw_hardware_label.toUpperCase();
+                        if (lbl.includes('G4')) result.gpu_name = 'NVIDIA G4';
+                        else if (lbl.includes('A100')) result.gpu_name = 'NVIDIA A100';
+                        else if (lbl.includes('L4')) result.gpu_name = 'NVIDIA L4';
+                        else if (lbl.includes('T4')) result.gpu_name = 'Tesla T4';
+                    }
+                    if (result.gpu_name === 'Unknown') {
+                        const vram = result.gpu_vram_total_gb;
+                        if (vram >= 75.0) {
+                            result.gpu_name = 'NVIDIA A100-SXM4-80GB';
+                        } else if (vram >= 38.0) {
+                            result.gpu_name = 'NVIDIA A100-SXM4-40GB';
+                        } else if (vram >= 20.0) {
+                            result.gpu_name = 'NVIDIA L4 (24GB)';
+                        } else if (vram >= 14.0) {
+                            result.gpu_name = 'Tesla T4 (15GB/16GB)';
+                        } else if (vram > 0) {
+                            result.gpu_name = `其他 GPU (${vram} GB)`;
+                        } else {
+                            result.gpu_name = 'CPU 纯计算实例 (无 GPU)';
+                        }
                     }
 
                     // 3. 检查 colab-paid-resources 及全局提示信息判定额度真实状态
@@ -1039,7 +937,8 @@ class ColabController:
     def check_and_set_hardware_accelerator(
         self,
         targets: Optional[Union[str, List[str]]] = None,
-        high_ram: Optional[bool] = None
+        high_ram: Optional[bool] = None,
+        force: bool = False
     ) -> bool:
         """
         检查并配置硬件加速器 (支持多显卡候选列表优先级回退) 及 High-RAM 高内存选项。
@@ -1047,6 +946,9 @@ class ColabController:
         若 High-RAM 存在且可选，默认自动勾选开启。
         """
         self.ensure_colab_page()
+        if not force and getattr(self, "_hardware_already_set", False):
+            logger.info(f"ℹ️ 硬件加速器此前已配置就绪: [{getattr(self, 'selected_hardware', self.target_hardware)} GPU]，跳过重复弹窗。")
+            return True
         if targets is None:
             candidates = self.target_hardware_list
         elif isinstance(targets, list):
@@ -1054,7 +956,7 @@ class ColabController:
         elif isinstance(targets, str):
             candidates = [t.strip() for t in targets.split(",") if t.strip()]
         else:
-            candidates = ["A100", "L4", "T4"]
+            candidates = getattr(config, "DEFAULT_TARGET_HARDWARE", ["G4", "A100", "L4", "T4"])
 
         enable_high_ram = self.high_ram if high_ram is None else high_ram
 
@@ -1078,39 +980,79 @@ class ColabController:
             change_type_item.click()
             time.sleep(2)
 
-            # 2. 真实分析「更改运行时类型」对话框中各个选项的可选性与选中状态
+            # 2. 真实穿透 Shadow DOM 分析「更改运行时类型」对话框中各个选项的可选性与选中状态
             eval_info = self.page.evaluate("""(candidates) => {
-                const dialog = document.querySelector('mwc-dialog, div[role="dialog"]');
-                if (!dialog) return { success: false, reason: 'dialog_not_found' };
-
-                const radios = Array.from(dialog.querySelectorAll('md-radio, [role="radio"], input[type="radio"]'));
-                const options = [];
-                for (const r of radios) {
-                    let labelText = '';
-                    const parentLabel = r.closest('label');
-                    if (parentLabel) {
-                        labelText = (parentLabel.innerText || parentLabel.textContent || '').trim();
-                    } else if (r.parentElement) {
-                        labelText = (r.parentElement.innerText || r.parentElement.textContent || '').trim();
+                // 1. 穿透定位包含硬件加速器选项的根节点 (colab-runtime-attributes-selector 的 shadowRoot)
+                function findAcceleratorRoot() {
+                    const selectorEl = document.querySelector('colab-runtime-attributes-selector');
+                    if (selectorEl && selectorEl.shadowRoot) {
+                        return selectorEl.shadowRoot;
                     }
-                    const ariaLabel = (r.getAttribute('aria-label') || '').trim();
-                    const value = (r.getAttribute('value') || r.value || '').trim();
-                    const fullText = `${labelText} ${ariaLabel} ${value}`.trim();
+                    // 兜底递归寻找包含 mwc-formfield 或 mwc-radio 的 ShadowRoot
+                    function walk(r) {
+                        if (!r) return null;
+                        if (r.querySelector && r.querySelector('mwc-formfield, mwc-radio, md-radio')) return r;
+                        const all = r.querySelectorAll ? r.querySelectorAll('*') : [];
+                        for (const el of all) {
+                            if (el.shadowRoot) {
+                                const res = walk(el.shadowRoot);
+                                if (res) return res;
+                            }
+                        }
+                        return null;
+                    }
+                    const found = walk(document.body);
+                    if (found) return found;
 
-                    // 精准判断 disabled: 检查单选框自身或直接 label
-                    const isSelfDisabled = r.disabled || r.hasAttribute('disabled') || r.getAttribute('aria-disabled') === 'true' || r.classList.contains('disabled');
-                    const isLabelDisabled = parentLabel && (parentLabel.classList.contains('disabled') || parentLabel.hasAttribute('disabled') || parentLabel.getAttribute('aria-disabled') === 'true');
-                    const isDisabled = !!(isSelfDisabled || isLabelDisabled);
+                    const dialog = document.querySelector('mwc-dialog, div[role="dialog"]');
+                    return dialog || document.body;
+                }
 
-                    // 判断是否当前已被选中
-                    const isChecked = !!(r.checked || r.hasAttribute('checked') || r.getAttribute('aria-checked') === 'true' || r.classList.contains('checked'));
+                const root = findAcceleratorRoot();
+                if (!root) return { success: false, reason: 'dialog_not_found' };
 
-                    options.push({
-                        text: fullText,
-                        isDisabled: isDisabled,
-                        isChecked: isChecked,
-                        value: value
-                    });
+                // 2. 提取所有加速器选项：优先 mwc-formfield，兼顾常规 radios
+                const formfields = Array.from(root.querySelectorAll('mwc-formfield'));
+                const options = [];
+
+                if (formfields.length > 0) {
+                    for (const ff of formfields) {
+                        const labelText = (ff.getAttribute('label') || ff.innerText || ff.textContent || '').trim();
+                        const radio = ff.querySelector('mwc-radio, md-radio, input[type="radio"]');
+                        const value = radio ? (radio.getAttribute('value') || radio.value || '').trim() : '';
+                        const fullText = `${labelText} ${value}`.trim();
+
+                        const isSelfDisabled = ff.hasAttribute('disabled') || ff.disabled || (radio && (radio.hasAttribute('disabled') || radio.disabled || radio.getAttribute('aria-disabled') === 'true'));
+                        const isChecked = !!(radio && (radio.hasAttribute('checked') || radio.checked || radio.getAttribute('aria-checked') === 'true'));
+
+                        options.push({
+                            text: fullText,
+                            label: labelText,
+                            value: value,
+                            isDisabled: !!isSelfDisabled,
+                            isChecked: isChecked
+                        });
+                    }
+                } else {
+                    const radios = Array.from(root.querySelectorAll('md-radio, [role="radio"], input[type="radio"], mwc-radio'));
+                    for (const r of radios) {
+                        const parentLabel = r.closest('label') || r.closest('mwc-formfield') || r.parentElement;
+                        const labelText = parentLabel ? (parentLabel.getAttribute('label') || parentLabel.innerText || '').trim() : '';
+                        const ariaLabel = (r.getAttribute('aria-label') || '').trim();
+                        const value = (r.getAttribute('value') || r.value || '').trim();
+                        const fullText = `${labelText} ${ariaLabel} ${value}`.trim();
+
+                        const isDisabled = !!(r.disabled || r.hasAttribute('disabled') || r.getAttribute('aria-disabled') === 'true');
+                        const isChecked = !!(r.checked || r.hasAttribute('checked') || r.getAttribute('aria-checked') === 'true');
+
+                        options.push({
+                            text: fullText,
+                            label: labelText,
+                            value: value,
+                            isDisabled: isDisabled,
+                            isChecked: isChecked
+                        });
+                    }
                 }
 
                 // 检查当前已选中的项目
@@ -1119,7 +1061,11 @@ class ColabController:
                 // 判定首选可用硬件
                 let chosenKey = null;
                 for (const cand of candidates) {
-                    const match = options.find(o => o.text.toUpperCase().includes(cand.toUpperCase()) || o.value.toUpperCase().includes(cand.toUpperCase()));
+                    const match = options.find(o => 
+                        o.text.toUpperCase().includes(cand.toUpperCase()) || 
+                        (o.label && o.label.toUpperCase().includes(cand.toUpperCase())) ||
+                        (o.value && o.value.toUpperCase().includes(cand.toUpperCase()))
+                    );
                     if (match) {
                         if (match.isDisabled) {
                             continue;
@@ -1131,8 +1077,8 @@ class ColabController:
 
                 // 若候选列表显卡皆不可选，但当前已有可用 GPU 选中 (如 T4)
                 if (!chosenKey && currentlyChecked && !currentlyChecked.isDisabled) {
-                    for (const cand of ['T4', 'L4', 'A100', 'CPU']) {
-                        if (currentlyChecked.text.toUpperCase().includes(cand)) {
+                    for (const cand of ['G4', 'T4', 'L4', 'A100', 'CPU']) {
+                        if (currentlyChecked.text.toUpperCase().includes(cand) || (currentlyChecked.label && currentlyChecked.label.toUpperCase().includes(cand))) {
                             chosenKey = cand;
                             break;
                         }
@@ -1143,7 +1089,7 @@ class ColabController:
                     success: true,
                     options: options,
                     chosenKey: chosenKey,
-                    currentlyChecked: currentlyChecked ? currentlyChecked.text : ''
+                    currentlyChecked: currentlyChecked ? (currentlyChecked.label || currentlyChecked.text) : ''
                 };
             }""", candidates)
 
@@ -1154,7 +1100,7 @@ class ColabController:
                 # 输出各显卡在页面上的真实可选情况
                 for opt in options:
                     state_desc = "已选中" if opt["isChecked"] else ("⛔ 已置灰禁用(额度不足)" if opt["isDisabled"] else "可选")
-                    logger.debug(f"  • [页面选项] {opt['text']} => {state_desc}")
+                    logger.info(f"  • [页面硬件选项] {opt['label'] or opt['text']} => {state_desc}")
 
                 if not hasattr(self, "actual_hardware") or not self.actual_hardware:
                     self.actual_hardware = {}
@@ -1164,33 +1110,51 @@ class ColabController:
                     self.selected_hardware = chosen_key
                     # 检查是否降级
                     if candidates and chosen_key != candidates[0]:
-                        msg = f"⚠️ [显卡真实性告警] 期望申请的显卡 [{candidates[0]} GPU] 已被 Colab 置灰禁用 (账户计算单元额度为 0)，Colab 实际已降级选定: [{chosen_key} GPU]"
+                        msg = f"⚠️ [显卡真实性告警] 期望申请的显卡 [{candidates[0]} GPU] 已被 Colab 置灰禁用 (账户无付费算力额度)，自动按优先级回退选定: [{chosen_key} GPU]"
                         logger.warning(msg)
                         print(f"\n{msg}\n", flush=True)
                         self.actual_hardware["has_compute_units"] = False
                         self.actual_hardware["is_downgraded"] = True
-                        self.actual_hardware["compute_units_status"] = "⚠️ 0 计算单元 (额度已耗尽，已触发 Colab 降级为免费资源)"
+                        self.actual_hardware["compute_units_status"] = "⚠️ 0 计算单元 (额度已耗尽，已触发 Colab 降级为免费 T4 资源)"
                         if chosen_key == "T4":
                             self.actual_hardware["gpu_name"] = "Tesla T4 (15GB/16GB)"
                             self.actual_hardware["gpu_vram_total_gb"] = 15.0
-                    
-                    # 点击该可用选项
-                    gpu_opt = self.page.locator(
-                        f'md-radio:has-text("{chosen_key}"), '
-                        f'label:has-text("{chosen_key}"), '
-                        f'div[role="radio"]:has-text("{chosen_key}")'
-                    ).first
-                    if gpu_opt.is_visible():
-                        gpu_opt.click()
-                        time.sleep(0.5)
-                        logger.info(f"  ✅ 成功在页面上选定可用硬件加速器: [{chosen_key} GPU]")
+
+                    # 穿透 Shadow DOM 执行点击与状态同步
+                    click_res = self.page.evaluate("""(chosenKey) => {
+                        function getRoot() {
+                            const sel = document.querySelector('colab-runtime-attributes-selector');
+                            if (sel && sel.shadowRoot) return sel.shadowRoot;
+                            return document;
+                        }
+                        const root = getRoot();
+                        const formfields = Array.from(root.querySelectorAll('mwc-formfield'));
+                        for (const ff of formfields) {
+                            const label = (ff.getAttribute('label') || ff.innerText || '').toUpperCase();
+                            const radio = ff.querySelector('mwc-radio');
+                            const val = radio ? (radio.getAttribute('value') || '').toUpperCase() : '';
+                            if (label.includes(chosenKey.toUpperCase()) || val.includes(chosenKey.toUpperCase())) {
+                                if (radio) {
+                                    radio.click();
+                                    radio.checked = true;
+                                    radio.dispatchEvent(new Event('change', { bubbles: true }));
+                                }
+                                ff.click();
+                                return { success: true, label: ff.getAttribute('label') };
+                            }
+                        }
+                        return { success: false };
+                    }""", chosen_key)
+
+                    time.sleep(0.5)
+                    logger.info(f"  ✅ 成功在页面上选定可用硬件加速器: [{chosen_key} GPU] (点击状态: {click_res.get('success', False)})")
                 else:
                     logger.warning(f"  ⚠️ 候选列表中所有显卡 {candidates} 在当前页面中均不可选或已置灰，保持 Colab 默认配置。")
                     self.actual_hardware["has_compute_units"] = False
                     self.actual_hardware["is_downgraded"] = True
-                    self.actual_hardware["compute_units_status"] = "⚠️ 0 计算单元 (额度已耗尽，已触发 Colab 降级为免费资源)"
-                    self.actual_hardware["gpu_name"] = "Tesla T4 (15GB/16GB)"
-                    self.actual_hardware["gpu_vram_total_gb"] = 15.0
+                    self.actual_hardware["compute_units_status"] = "⚠️ 0 计算单元 (额度已耗尽，保持默认配置)"
+                    self.actual_hardware["gpu_name"] = "CPU (未分配 GPU)"
+                    self.actual_hardware["gpu_vram_total_gb"] = 0
             else:
                 logger.warning("未能通过 DOM 精准解析硬件单选项，尝试基础选择器...")
 
@@ -1284,8 +1248,7 @@ class ColabController:
             ).first
             if confirm_btn.is_visible():
                 confirm_btn.click()
-                time.sleep(1)
-
+            self._hardware_already_set = True
             return True
 
         except Exception as e:
@@ -1427,43 +1390,134 @@ class ColabController:
             logger.warning(f"触发全部运行快捷键异常: {e}")
 
     def handle_common_dialogs(self):
-        """自动处理 Colab 常见弹窗（警告、Drive 授权、Failed to fetch 报错等）"""
-        # 1. 处理 Failed to fetch / 未能执行单元格 报错弹窗 (JS 穿透全部 shadow DOM 与常规 DOM)
+        """统一自动处理 Colab 常见弹窗（磁盘空间用尽、RAM 警告、Drive 授权、安全确认、Failed to fetch 报错等）
+        采用单次评估 + 快速前置判断策略，将轮询消耗由 6 次 CDP 交互降至 1 次亚毫秒检查。
+        """
         try:
-            dismissed = self.page.evaluate(f"""() => {{
+            action_taken = self.page.evaluate(f"""() => {{
                 {JS_HELPERS}
-                return walkShadow(document, (root) => {{
-                    const btns = root.querySelectorAll('button, md-text-button, paper-button, mwc-button, div[role="button"]');
-                    for (const b of btns) {{
-                        const txt = (b.innerText || b.textContent || '').trim();
-                        if (txt === '确定' || txt === 'OK' || txt === 'Got it' || txt === '关闭' || txt === 'Close') {{
+                // 1. 极速前置过滤：若顶层没有任何对话框节点，快速检查是否存在独立悬浮确认按钮后直接退出
+                const dialogs = Array.from(document.querySelectorAll('mwc-dialog, div[role="dialog"], md-dialog, colab-dialog, paper-dialog, .colab-dialog'));
+                if (dialogs.length === 0) {{
+                    const floatingBtns = Array.from(document.querySelectorAll('md-text-button, button'));
+                    for (const b of floatingBtns) {{
+                        const t = (b.innerText || b.textContent || '').trim();
+                        if (t.includes('仍在进行会话') || t.includes('Stay connected')) {{
                             b.click();
-                            return true;
+                            return 'stay_connected';
+                        }}
+                        if (t.includes('仍然运行') || t.includes('Run anyway')) {{
+                            b.click();
+                            return 'run_anyway';
+                        }}
+                        if (t.includes('连接到 Google 云端硬盘') || t.includes('Connect to Google Drive')) {{
+                            b.click();
+                            return 'drive_mount';
                         }}
                     }}
                     return null;
-                }});
+                }}
+
+                // 2. 存在对话框时，针对对话框容器进行语义匹配与精准处理 (避免误触外部无关按钮)
+                for (const d of dialogs) {{
+                    const text = (d.innerText || d.textContent || '');
+                    if (!text) continue;
+
+                    // A. 磁盘空间 / RAM 即将用尽警告
+                    if (text.includes('磁盘空间即将用尽') || text.includes('磁盘空间') || 
+                        text.includes('Disk space') || text.includes('low on disk') || text.includes('almost full') ||
+                        text.includes('RAM 即将用尽') || text.includes('内存即将用尽') || text.includes('即将用尽内存') ||
+                        text.includes('Running out of memory') || text.includes('High RAM usage')) {{
+                        
+                        // 自动勾选「不再在此会话中发出警告」
+                        const cbs = d.querySelectorAll('input[type="checkbox"], md-checkbox, mwc-checkbox');
+                        for (const cb of cbs) {{
+                            if (!cb.checked && !cb.hasAttribute('checked')) {{
+                                cb.click();
+                                cb.checked = true;
+                                cb.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                            }}
+                        }}
+
+                        // 点击忽略或关闭
+                        const btns = d.querySelectorAll('button, md-text-button, mwc-button, paper-button, div[role="button"]');
+                        for (const b of btns) {{
+                            const bText = (b.innerText || b.textContent || '').trim();
+                            if (['忽略', 'Ignore', 'Dismiss', '关闭', 'Close', '确定', 'OK'].includes(bText)) {{
+                                b.click();
+                                return 'disk_warning';
+                            }}
+                        }}
+                    }}
+
+                    // B. 会话防闲置确认 ("仍在进行会话")
+                    if (text.includes('仍在进行会话') || text.includes('仍在') || text.includes('Stay connected')) {{
+                        const btns = d.querySelectorAll('button, md-text-button, mwc-button, paper-button, div[role="button"]');
+                        for (const b of btns) {{
+                            const bText = (b.innerText || b.textContent || '').trim();
+                            if (bText.includes('仍在') || bText.includes('Stay connected') || bText === 'Yes' || bText === '确定') {{
+                                b.click();
+                                return 'stay_connected';
+                            }}
+                        }}
+                    }}
+
+                    // C. 安全运行确认 ("仍然运行" / "Run anyway")
+                    if (text.includes('仍然运行') || text.includes('Run anyway') || text.includes('并非由 Google 编写')) {{
+                        const btns = d.querySelectorAll('button, md-text-button, mwc-button, paper-button, div[role="button"]');
+                        for (const b of btns) {{
+                            const bText = (b.innerText || b.textContent || '').trim();
+                            if (bText.includes('仍然运行') || bText.includes('Run anyway')) {{
+                                b.click();
+                                return 'run_anyway';
+                            }}
+                        }}
+                    }}
+
+                    // D. Google 云端硬盘挂载确认
+                    if (text.includes('连接到 Google 云端硬盘') || text.includes('Connect to Google Drive')) {{
+                        const btns = d.querySelectorAll('button, md-text-button, mwc-button, paper-button, div[role="button"]');
+                        for (const b of btns) {{
+                            const bText = (b.innerText || b.textContent || '').trim();
+                            if (bText.includes('连接到 Google 云端硬盘') || bText.includes('Connect to Google Drive')) {{
+                                b.click();
+                                return 'drive_mount';
+                            }}
+                        }}
+                    }}
+
+                    // E. 报错弹窗 (Failed to fetch / 未能执行单元格 / 无法连接到运行时)
+                    if (text.includes('未能执行单元格') || text.includes('Failed to fetch') || text.includes('无法连接到运行时') || text.includes('Error')) {{
+                        const btns = d.querySelectorAll('button, md-text-button, mwc-button, paper-button, div[role="button"]');
+                        for (const b of btns) {{
+                            const bText = (b.innerText || b.textContent || '').trim();
+                            if (['确定', 'OK', 'Got it', '关闭', 'Close'].includes(bText)) {{
+                                b.click();
+                                return 'error_dismissed';
+                            }}
+                        }}
+                    }}
+                }}
+                return null;
             }}""")
-            if dismissed:
-                logger.info("已自动关闭 [错误 / Failed to fetch] 报错弹窗")
-                time.sleep(1)
-        except Exception:
-            pass
 
-        # 2. 处理安全运行确认弹窗
-        try:
-            warning_run = self.page.locator('md-text-button:has-text("仍然运行"), button:has-text("仍然运行"), button:has-text("Run anyway")').first
-            if warning_run.is_visible():
-                warning_run.click()
-                logger.info("已自动点击 [仍然运行] 安全确认弹窗")
-                time.sleep(2)
-
-            if config.AUTO_DRIVE_MOUNT:
-                drive_btn = self.page.locator('md-text-button:has-text("连接到 Google 云端硬盘"), button:has-text("连接到 Google 云端硬盘"), button:has-text("Connect to Google Drive")').first
-                if drive_btn.is_visible():
-                    drive_btn.click()
-                    logger.info("已自动授权并点击 [连接到 Google 云端硬盘]")
-                    time.sleep(3)
+            if action_taken:
+                if action_taken == 'disk_warning':
+                    logger.info("⚠️ 检测到 [磁盘空间/内存警告] 弹窗，已自动勾选「不再在此会话中发出警告」并点击「忽略」放行！")
+                    time.sleep(1)
+                elif action_taken == 'stay_connected':
+                    logger.info("已自动点击 [仍在进行会话] 保持连接")
+                    time.sleep(1)
+                elif action_taken == 'run_anyway':
+                    logger.info("已自动点击 [仍然运行] 安全确认弹窗")
+                    time.sleep(2)
+                elif action_taken == 'drive_mount':
+                    if config.AUTO_DRIVE_MOUNT:
+                        logger.info("已自动授权并点击 [连接到 Google 云端硬盘]")
+                        time.sleep(3)
+                elif action_taken == 'error_dismissed':
+                    logger.info("已自动关闭 [错误 / Failed to fetch] 报错弹窗")
+                    time.sleep(1)
         except Exception as e:
             logger.debug(f"检查对话框时忽略非阻塞异常: {e}")
 
@@ -1573,28 +1627,33 @@ class ColabController:
                     elif c["isCompleted"]:
                         active_idx = max(active_idx, c["index"])
 
-                # 4. 从真实运行时输出中二次校准显卡型号与显存及系统 RAM
-                if "Device: cuda:" in full_output_text or "Tesla T4" in full_output_text or "A100" in full_output_text or "total RAM" in full_output_text:
-                    if not hasattr(self, "actual_hardware") or not self.actual_hardware:
-                        self.actual_hardware = {}
-                    dev_match = re.search(r'Device:\s*cuda:\d+\s+([^\n\:]+)', full_output_text)
-                    if dev_match:
-                        detected_gpu_dev = dev_match.group(1).strip()
-                        if "Tesla T4" in detected_gpu_dev or "T4" in detected_gpu_dev:
-                            self.actual_hardware["gpu_name"] = "Tesla T4 (15GB/16GB)"
-                            self.actual_hardware["gpu_vram_total_gb"] = 15.0
-                        elif "A100" in detected_gpu_dev:
-                            self.actual_hardware["gpu_name"] = "NVIDIA A100"
-                        elif "L4" in detected_gpu_dev:
-                            self.actual_hardware["gpu_name"] = "NVIDIA L4 (24GB)"
+                # 4. 从真实运行时输出中二次校准显卡型号与显存及系统 RAM (已校准则跳过，杜绝重复运算)
+                if not getattr(self, "_hardware_calibrated_from_logs", False):
+                    if "Device: cuda:" in full_output_text or "Tesla T4" in full_output_text or "A100" in full_output_text or "total RAM" in full_output_text:
+                        if not hasattr(self, "actual_hardware") or not self.actual_hardware:
+                            self.actual_hardware = {}
+                        dev_match = re.search(r'Device:\s*cuda:\d+\s+([^\n\:]+)', full_output_text)
+                        if dev_match:
+                            detected_gpu_dev = dev_match.group(1).strip()
+                            if "Tesla T4" in detected_gpu_dev or "T4" in detected_gpu_dev:
+                                self.actual_hardware["gpu_name"] = "Tesla T4 (15GB/16GB)"
+                                self.actual_hardware["gpu_vram_total_gb"] = 15.0
+                            elif "A100" in detected_gpu_dev:
+                                self.actual_hardware["gpu_name"] = "NVIDIA A100"
+                            elif "L4" in detected_gpu_dev:
+                                self.actual_hardware["gpu_name"] = "NVIDIA L4 (24GB)"
 
-                    ram_match = re.search(r'total RAM\s+(\d+)\s*MB', full_output_text)
-                    if ram_match:
-                        self.actual_hardware["system_ram_total_gb"] = round(int(ram_match.group(1)) / 1024, 1)
+                        ram_match = re.search(r'total RAM\s+(\d+)\s*MB', full_output_text)
+                        if ram_match:
+                            self.actual_hardware["system_ram_total_gb"] = round(int(ram_match.group(1)) / 1024, 1)
 
-                    if not self.actual_hardware.get("compute_units_status") or self.actual_hardware.get("compute_units_status") == "未知":
-                        if self.actual_hardware.get("is_downgraded") or "Tesla T4" in self.actual_hardware.get("gpu_name", ""):
-                            self.actual_hardware["compute_units_status"] = "⚠️ 0 计算单元 (额度已耗尽，已触发 Colab 降级为免费资源)"
+                        if not self.actual_hardware.get("compute_units_status") or self.actual_hardware.get("compute_units_status") == "未知":
+                            if self.actual_hardware.get("is_downgraded") or "Tesla T4" in self.actual_hardware.get("gpu_name", ""):
+                                self.actual_hardware["compute_units_status"] = "⚠️ 0 计算单元 (额度已耗尽，已触发 Colab 降级为免费资源)"
+
+                        if dev_match or ram_match:
+                            self._hardware_calibrated_from_logs = True
+
 
                 # 5. 检查致命报错
                 error_keywords = ["IndentationError:", "SyntaxError:", "OutOfMemoryError:", "SystemExit:", "CUDA out of memory"]

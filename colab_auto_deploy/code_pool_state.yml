@@ -92,7 +92,7 @@ all_codes:                                                          # 路由节�
   - "azymy7"                                                        # 路由候选节点: 节点 azymy7 (空闲就绪待分配)
   - "648yth"                                                        # 路由候选节点: 节点 648yth (空闲就绪待分配)
   - "ml70au"                                                        # 路由候选节点: 节点 ml70au (空闲就绪待分配)
-  - "jmxo2r"                                                        # 路由候选节点: 节点 jmxo2r (空闲就绪待分配)
+  - "jmxo2r"                                                        # 路由候选节点: 节点 jmxo2r (已分配至 ruperucswf619@gmail.com)
   - "6mbhe4"                                                        # 路由候选节点: 节点 6mbhe4 (空闲就绪待分配)
   - "jahqjw"                                                        # 路由候选节点: 节点 jahqjw (空闲就绪待分配)
   - "cytadl"                                                        # 路由候选节点: 节点 cytadl (空闲就绪待分配)
@@ -106,4 +106,9 @@ allocated:                                                          # 占用映�
     allocated_at: "2026-10-14 17:57:04"                             # 节点分配时间: 独占分配成功的时间戳记录
     url: "https://mmvj54.skyai.help/?frontend=classic"              # 节点公网地址: 经典前端 Web 访问 URL
     status: "in_use"                                                # 节点占用状态: in_use 标识当前处于活跃占用中
-last_updated: "2026-10-14 20:19:37"                                 # 状态同步时间: 状态文件最后持久化落盘时间戳
+  "jmxo2r":                                                         # 占用实例详情: 节点 jmxo2r 运行时分配映射
+    account_id: "ruperucswf619@gmail.com"                           # 绑定账号标识: 占用该节点的 Google 登录邮箱
+    allocated_at: "2026-10-15 00:55:39"                             # 节点分配时间: 独占分配成功的时间戳记录
+    url: "https://jmxo2r.skyai.help/?frontend=classic"              # 节点公网地址: 经典前端 Web 访问 URL
+    status: "in_use"                                                # 节点占用状态: in_use 标识当前处于活跃占用中
+last_updated: "2026-10-17 01:16:53"                                 # 状态同步时间: 状态文件最后持久化落盘时间戳

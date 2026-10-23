@@ -32,11 +32,11 @@ def print_menu():
     print("=" * 65)
     print("⚡ Google Colab A100 自动化控制中心")
     print("=" * 65)
-    print("  [1] 🚀 参数化综合部署 (按 control.yml 立即启动 A100 部署与流量分配)")
+    print("  [1] 🚀 参数化综合部署 (按 accounts.yml 立即启动 A100 部署与流量分配)")
     print("  [2] 🛑 释放 Colab 会话 (【一键释放/关闭会话】彻底停止账户计费)")
-    print("  [3] 📊 查看状态监控 (查看 control.yml 参数、账号与 Code 路由池)")
+    print("  [3] 📊 查看状态监控 (查看 accounts.yml 参数、账号与 Code 路由池)")
     print("  [4] 🔑 原生安全登录 (【推荐】调起真实 Chrome 登录，100% 杜绝拦截)")
-    print("  [5] 🤖 自动登录授权 (使用 Playwright 脚本尝试全自动批量登录)")
+    print("  [5] 🤖 批量安全登录 (逐一调起原生 Chrome 窗口为所有未授权账号完成登录)")
     print("  [6] ♻️ 释放重置路由 (一键释放 codes.txt 所有已占用路由资源)")
     print("  [7] 🛠️  一键安装环境 (安装 Python 虚拟环境与 Playwright 依赖)")
     print("  [0] 🚪 退出")
@@ -56,9 +56,11 @@ def main():
         elif action in ["status", "stat"]:
             run_script("profile_control.py", ["--action", "status"])
         elif action in ["login-native", "native"]:
+            import config
             from login_helper import get_configured_accounts
             accs = get_configured_accounts()
-            first_enabled = next((a["email"] for a in accs if a.get("enabled", True)), (accs[0]["email"] if accs else "devilxhtxasd@gmail.com"))
+            pending_acc = next((a["email"] for a in accs if a.get("enabled", True) and not config.is_account_authenticated(a.get("email"))), None)
+            first_enabled = pending_acc or next((a["email"] for a in accs if a.get("enabled", True)), (accs[0]["email"] if accs else "ruperucswf619@gmail.com"))
             target_email = sys.argv[2] if len(sys.argv) > 2 else first_enabled
             run_script("login_helper.py", ["-a", target_email, "-n"])
         elif action in ["login", "auth"]:
@@ -76,7 +78,7 @@ def main():
         print_menu()
         choice = input("请输入操作编号 [0-7]: ").strip()
         if choice == "1":
-            # 选择即执行：直接按 control.yml 配置启动综合部署
+            # 选择即执行：直接按 accounts.yml 配置启动综合部署
             run_script("profile_control.py", ["--action", "deploy"])
         elif choice == "2":
             print("\n" + "=" * 55)
@@ -104,9 +106,11 @@ def main():
         elif choice == "3":
             run_script("profile_control.py", ["--action", "status"])
         elif choice == "4":
+            import config
             from login_helper import get_configured_accounts
             accs = get_configured_accounts()
-            first_enabled = next((a["email"] for a in accs if a.get("enabled", True)), (accs[0]["email"] if accs else "devilxhtxasd@gmail.com"))
+            pending_acc = next((a["email"] for a in accs if a.get("enabled", True) and not config.is_account_authenticated(a.get("email"))), None)
+            first_enabled = pending_acc or next((a["email"] for a in accs if a.get("enabled", True)), (accs[0]["email"] if accs else "ruperucswf619@gmail.com"))
             email = input(f"请输入要登录的账号邮箱 (回车默认 {first_enabled}): ").strip() or first_enabled
             run_script("login_helper.py", ["-a", email, "-n"])
         elif choice == "5":

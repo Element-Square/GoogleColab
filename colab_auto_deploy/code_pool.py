@@ -86,20 +86,23 @@ def _build_code_pool_rows(state: Dict[str, Any], is_yaml: bool = True) -> List[T
     return lines
 
 
-def format_code_pool_state_yml(state: Dict[str, Any]) -> str:
-    """生成带表格式垂直对齐 # 注释的 code_pool_state.yml 格式化内容"""
-    rows = _build_code_pool_rows(state, is_yaml=True)
+def _format_code_pool_state(state: Dict[str, Any], is_yaml: bool = True) -> str:
+    """生成带表格式垂直对齐注释的 code_pool_state 格式化内容 (统一复用底层逻辑)"""
+    rows = _build_code_pool_rows(state, is_yaml=is_yaml)
     max_len = max(config.visual_len(c) for c, _ in rows)
     target_col = max(68, max_len + 4)
     return "\n".join(config.pad_to(c, target_col) + comment for c, comment in rows) + "\n"
+
+
+def format_code_pool_state_yml(state: Dict[str, Any]) -> str:
+    """生成带表格式垂直对齐 # 注释的 code_pool_state.yml 格式化内容"""
+    return _format_code_pool_state(state, is_yaml=True)
 
 
 def format_code_pool_state_json(state: Dict[str, Any]) -> str:
     """生成带表格式垂直对齐 // 注释的 code_pool_state.json 格式化内容"""
-    rows = _build_code_pool_rows(state, is_yaml=False)
-    max_len = max(config.visual_len(c) for c, _ in rows)
-    target_col = max(68, max_len + 4)
-    return "\n".join(config.pad_to(c, target_col) + comment for c, comment in rows) + "\n"
+    return _format_code_pool_state(state, is_yaml=False)
+
 
 
 class CodePoolManager:
@@ -249,19 +252,19 @@ class CodePoolManager:
             state = self._load_state_unlocked()
             allocated: Dict[str, Any] = state.get("allocated") or {}
 
-            target_code = None
+            codes_to_delete = []
             if code_or_account_id in allocated:
-                target_code = code_or_account_id
-            else:
-                for c, info in allocated.items():
-                    if info.get("account_id") == code_or_account_id:
-                        target_code = c
-                        break
+                codes_to_delete.append(code_or_account_id)
+            for c, info in list(allocated.items()):
+                if info.get("account_id") == code_or_account_id and c not in codes_to_delete:
+                    codes_to_delete.append(c)
 
-            if not target_code:
+            if not codes_to_delete:
                 return False
 
-            del allocated[target_code]
+            for c in codes_to_delete:
+                allocated.pop(c, None)
+
             state["allocated"] = allocated
             self._save_state_unlocked(state)
             return True
