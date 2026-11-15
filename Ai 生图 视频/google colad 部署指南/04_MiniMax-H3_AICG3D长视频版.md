@@ -23,7 +23,7 @@
 !rm -rf /content/ComfyUI
 !git clone https://github.com/comfyanonymous/ComfyUI.git
 %cd /content/ComfyUI
-!pip install -r requirements.txt
+!pip install -r requirements.txt "pillow<13.0"
 !pip install -q pyngrok huggingface_hub
 %cd /content/ComfyUI/custom_nodes
 !git clone https://github.com/ltdrdata/ComfyUI-Manager.git

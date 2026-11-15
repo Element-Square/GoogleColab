@@ -155,7 +155,7 @@ python batch_deploy.py --release-all
 
 1. **指定代码文件**：在 [control.json](file:///d:/Code_Data/Google%20Colab/colab_auto_deploy/control.json) 中通过 `"deploy_code_file"` 配置路径，例如：
    ```json
-   "deploy_code_file": "Ai 生图 视频/google colad 部署指南/Google Colab 部署 MiniMax-H3 + Qwen2.1.md"
+   "deploy_code_file": "Ai 生图 视频/google colad 部署指南/01_MiniMax-H3+Qwen2.1_全功能版.md"
    ```
 2. **多格式代码提取 (`code_extractor.py`)**：
    - 支持 `.md` (Markdown)、`.ipynb` (Jupyter 笔记本) 和 `.py` (Python 脚本)；

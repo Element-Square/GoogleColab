@@ -39,7 +39,7 @@ def load_control_config(file_path: Optional[Path] = None) -> Dict[str, Any]:
                 "high_ram": True,
                 "code_allocation_strategy": "random",
                 "random_code_allocation": True,
-                "deploy_code_file": getattr(config, "DEFAULT_DEPLOY_CODE_FILE", "Ai 生图 视频/google colad 部署指南/Google Colab 部署 MiniMax-H3 + Qwen2.1.md"),
+                "deploy_code_file": getattr(config, "DEFAULT_DEPLOY_CODE_FILE", "Ai 生图 视频/google colad 部署指南/01_MiniMax-H3+Qwen2.1_全功能版.md"),
                 "max_workers": 1,
                 "keep_alive": True,
                 "keep_alive_interval_sec": 60,

@@ -23,14 +23,29 @@ if hasattr(sys.stderr, "reconfigure"):
 
 import config
 
+# 兼容旧版长文件名的自动映射表
+LEGACY_NAME_MAP = {
+    "Google Colab 部署 MiniMax-H3 + Qwen2.1.md": "01_MiniMax-H3+Qwen2.1_全功能版.md",
+    "Google Colab 部署 MiniMax-H3 生视频简易版.md": "02_MiniMax-H3_生视频简易版.md",
+    "03_MiniMax-H3_生视频简易版.md": "02_MiniMax-H3_生视频简易版.md",
+    "Google Colab 部署 Qwen-Image-2.1 生图简易版.md": "03_Qwen-Image-2.1_生图简易版.md",
+    "04_Qwen-Image-2.1_生图简易版.md": "03_Qwen-Image-2.1_生图简易版.md",
+    "Google Colab 部署 AICG3D 模板集合.md": "04_MiniMax-H3_AICG3D长视频版.md",
+    "05_MiniMax-H3_AICG3D长视频.md": "04_MiniMax-H3_AICG3D长视频版.md",
+    "05_MiniMax-H3_AICG3D长视频版.md": "04_MiniMax-H3_AICG3D长视频版.md",
+    "设置 Cloudflare 转发 Colab 流量 skyai.help.md": "05_Cloudflare隧道配置.md",
+    "06_Cloudflare隧道配置.md": "05_Cloudflare隧道配置.md",
+}
+
+
 def resolve_code_file_path(path_str: Optional[str]) -> Path:
     """
     智能解析代码文件路径。
-    支持绝对路径、相对当前目录、相对 colab_auto_deploy 目录、相对项目根目录。
+    支持绝对路径、相对当前目录、相对 colab_auto_deploy 目录、相对项目根目录，以及旧版文件名自动映射。
     """
     if not path_str:
-        # 默认优先使用 MiniMax-H3 部署指南
-        default_rel = Path("Ai 生图 视频/google colad 部署指南/Google Colab 部署 MiniMax-H3 + Qwen2.1.md")
+        # 默认优先使用 MiniMax-H3 全功能部署指南
+        default_rel = Path("Ai 生图 视频/google colad 部署指南/01_MiniMax-H3+Qwen2.1_全功能版.md")
         candidates = [
             config.PROJECT_ROOT / default_rel,
             config.BASE_DIR / default_rel,
@@ -42,6 +57,8 @@ def resolve_code_file_path(path_str: Optional[str]) -> Path:
         return (config.PROJECT_ROOT / default_rel).resolve()
 
     p = Path(path_str)
+    mapped_name = LEGACY_NAME_MAP.get(p.name, p.name)
+
     if p.is_absolute() and p.exists():
         return p.resolve()
 
@@ -49,7 +66,8 @@ def resolve_code_file_path(path_str: Optional[str]) -> Path:
         Path.cwd() / p,
         config.BASE_DIR / p,
         config.PROJECT_ROOT / p,
-        config.PROJECT_ROOT / "Ai 生图 视频" / "google colad 部署指南" / p.name
+        config.PROJECT_ROOT / "Ai 生图 视频" / "google colad 部署指南" / p.name,
+        config.PROJECT_ROOT / "Ai 生图 视频" / "google colad 部署指南" / mapped_name,
     ]
     for c in candidates:
         if c.exists():

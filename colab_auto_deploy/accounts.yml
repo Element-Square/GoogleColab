@@ -7,7 +7,7 @@ global_settings:                                                          # 全�
   high_ram: true                                                          # 内存规格配置: 默认开启高内存模式 (High-RAM: 会员A100可拉满至80G显存)
   code_allocation_strategy: "random"                                      # 路由分配策略: random (随机动态抽取，绝不与已有实例冲突)
   random_code_allocation: true                                            # 随机分配开关: 开启随机动态调节，防止多账号并发冲突
-  deploy_code_file: "Ai 生图 视频/google colad 部署指南/Google Colab 部署 MiniMax-H3 + Qwen2.1.md" # 部署代码源路径: 包含 ComfyUI 与模型安装命令的 Markdown 文件
+  deploy_code_file: "Ai 生图 视频/google colad 部署指南/01_MiniMax-H3+Qwen2.1_全功能版.md" # 部署代码源路径: 包含 ComfyUI 与模型安装命令的 Markdown 文件
   max_workers: 1                                                          # 部署最大并发数: 同时执行部署与调起浏览器的线程数量
   keep_alive: true                                                        # 长连接保活开关: 是否注入心跳定时器防止 Colab 闲置自动断开
   keep_alive_interval_sec: 60                                             # 保活心跳周期: 每次触发点击连接的时间间隔 (单位: 秒)

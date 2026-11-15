@@ -68,7 +68,7 @@ DEFAULT_NOTEBOOK_URL = os.getenv("COLAB_NOTEBOOK_URL", "")
 # 默认部署代码文件（当笔记本不存在时使用）
 DEFAULT_DEPLOY_CODE_FILE = os.getenv(
     "DEPLOY_CODE_FILE",
-    "Ai 生图 视频/google colad 部署指南/Google Colab 部署 MiniMax-H3 + Qwen2.1.md"
+    "Ai 生图 视频/google colad 部署指南/01_MiniMax-H3+Qwen2.1_全功能版.md"
 )
 
 # 运行模式：服务器环境默认为 True（无头），本地登录捕获时设为 False

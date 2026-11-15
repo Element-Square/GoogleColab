@@ -22,7 +22,7 @@
 !rm -rf /content/ComfyUI
 !git clone --depth 1 https://github.com/comfyanonymous/ComfyUI.git
 %cd /content/ComfyUI
-!pip install -r requirements.txt
+!pip install -r requirements.txt "pillow<13.0"
 !pip install -q huggingface_hub hf_transfer
 
 # 安装必备节点：ComfyUI-Manager 与 rgthree 便捷控制节点
