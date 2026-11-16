@@ -10,33 +10,44 @@ Colab A100 拥有 **176.9GB 超大系统内存**，而本地磁盘仅约 112GB�
 
 ```python
 %cd /content
-!rm -rf /content/ComfyUI
-!git clone --depth 1 https://github.com/comfyanonymous/ComfyUI.git
+import os, subprocess
+
+# 如果 ComfyUI 根目录不存在才克隆，保留已有模型，防止重复下载 80GB
+if not os.path.exists("/content/ComfyUI"):
+    !git clone --depth 1 https://github.com/comfyanonymous/ComfyUI.git /content/ComfyUI
+
 %cd /content/ComfyUI
-!pip install -r requirements.txt "pillow<13.0"
+!pip install -q -r requirements.txt "pillow<13.0"
 !pip install -q huggingface_hub hf_transfer
 
-%cd /content/ComfyUI/custom_nodes
-!git clone --depth 1 https://github.com/ltdrdata/ComfyUI-Manager.git
-!git clone --depth 1 https://github.com/kijai/ComfyUI-KJNodes.git
-!git clone --depth 1 https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite.git
-!git clone --depth 1 https://github.com/yichengup/ComfyUI-YCNodes-MiniMax-H3.git
-!git clone --depth 1 https://github.com/facok/comfyui-SelfLift.git
-!git clone --depth 1 https://github.com/rgthree/rgthree-comfy.git
-!git clone --depth 1 https://github.com/akatz-ai/h3-relay.git
-!git clone --depth 1 https://github.com/evanspearman/ComfyMath.git
-!git clone --depth 1 https://github.com/cubiq/ComfyUI_essentials.git
-!git clone --depth 1 https://github.com/yolain/ComfyUI-Easy-Use.git
+# 节点仓库列表 (按依赖与功能分层：基础管理 -> 逻辑运算 -> 视频处理 -> H3专有)
+nodes = [
+    # 1. 基础管理与 UI 增强
+    ("ComfyUI-Manager", "https://github.com/ltdrdata/ComfyUI-Manager.git", False),
+    ("rgthree-comfy", "https://github.com/rgthree/rgthree-comfy.git", False),
+    # 2. 逻辑控制与基础工具
+    ("ComfyMath", "https://github.com/evanspearman/ComfyMath.git", False),
+    ("ComfyUI-Easy-Use", "https://github.com/yolain/ComfyUI-Easy-Use.git", True),
+    ("ComfyUI_essentials", "https://github.com/cubiq/ComfyUI_essentials.git", True),
+    # 3. 视频多媒体管线
+    ("ComfyUI-VideoHelperSuite", "https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite.git", True),
+    ("ComfyUI-KJNodes", "https://github.com/kijai/ComfyUI-KJNodes.git", True),
+    # 4. MiniMax-H3 核心节点
+    ("ComfyUI-YCNodes-MiniMax-H3", "https://github.com/yichengup/ComfyUI-YCNodes-MiniMax-H3.git", False),
+    ("comfyui-SelfLift", "https://github.com/facok/comfyui-SelfLift.git", False),
+    ("h3-relay", "https://github.com/akatz-ai/h3-relay.git", False),
+]
 
-%cd /content/ComfyUI/custom_nodes/ComfyUI-KJNodes
-!pip install -q -r requirements.txt
-%cd /content/ComfyUI/custom_nodes/ComfyUI-VideoHelperSuite
-!pip install -q -r requirements.txt
-%cd /content/ComfyUI/custom_nodes/ComfyUI_essentials
-!pip install -q -r requirements.txt
-%cd /content/ComfyUI/custom_nodes/ComfyUI-Easy-Use
-!pip install -q -r requirements.txt
+for folder, url, has_req in nodes:
+    target_path = f"/content/ComfyUI/custom_nodes/{folder}"
+    if not os.path.exists(target_path):
+        !git clone --depth 1 -q {url} {target_path}
+    if has_req and os.path.exists(f"{target_path}/requirements.txt"):
+        !pip install -q -r {target_path}/requirements.txt "pillow<13.0"
+
+!pip install -q "pillow<13.0"
 %cd /content/ComfyUI
+print("✅ 节点环境已就绪")
 ```
 
 ComfyUI 0.39 已有原生 `MiniMaxH3ReferenceToVideo`。参考视频不要再装 `ComfyUI-MiniMax-H3-Turbo`。不要和 AICG3D 同时装 `ComfyUI-MiniMaxH3-Easy`，类名会撞。`h3-relay` 提供人物替换与分段渲染时间线辅助，`ComfyMath`、`ComfyUI_essentials`、`ComfyUI-Easy-Use` 提供批次与逻辑控制支持。
@@ -61,11 +72,10 @@ COMFY = "/content/ComfyUI"
 RAMDISK_DIR = "/mnt/ramdisk"
 SAFE_DISK_FREE_GB = 25.0  # 本地磁盘安全红线（保留 25GB 给系统与渲染缓存，低于此值自动溢出到内存盘）
 
-# 1. 确保挂载 60GB 内存盘（充分利用 176.9GB 闲置 RAM，tmpfs 按需占用内存，未写入前不耗物理 RAM）
+# 1. 确保挂载 60GB 内存盘
 if not os.path.ismount(RAMDISK_DIR):
     os.makedirs(RAMDISK_DIR, exist_ok=True)
     subprocess.run(["mount", "-t", "tmpfs", "-o", "size=60G", "tmpfs", RAMDISK_DIR], check=False)
-    print("✅ 已挂载 60GB 动态内存盘至 /mnt/ramdisk")
 
 # 2. 基础目录初始化
 for folder in ("loras", "vae", "text_encoders", "diffusion_models", "latent_upscale_models", "checkpoints"):
@@ -73,35 +83,36 @@ for folder in ("loras", "vae", "text_encoders", "diffusion_models", "latent_upsc
     os.makedirs(os.path.join(RAMDISK_DIR, "models", folder), exist_ok=True)
 
 # 3. 智能双存盘动态分配下载函数
-def smart_download(repo_id: str, filename: str) -> str:
-    """
-    智能双存盘动态调度器：
-    - 检查本地磁盘余量，低于安全红线 (25GB) 或高吞吐文本编码器自动路由到 /mnt/ramdisk 内存盘；
-    - 内存盘文件自动在 ComfyUI 对应目录建立软链接，保证 100% 透明兼容。
-    """
-    comfy_target = os.path.join(COMFY, "models", filename)
-    ram_target = os.path.join(RAMDISK_DIR, "models", filename)
+def smart_download(repo_id: str, hf_filename: str, local_category: str = "") -> str:
+    if local_category and not hf_filename.startswith(local_category + "/"):
+        rel_path = f"{local_category}/{hf_filename}"
+        download_sub = local_category
+    else:
+        rel_path = hf_filename
+        download_sub = ""
 
-    # 如果已经在任一存盘存在且大于 10MB，直接跳过
-    if os.path.exists(comfy_target) and os.path.getsize(comfy_target) > 10_000_000:
-        print("skip (已存在于本地):", os.path.basename(filename))
-        return comfy_target
-    if os.path.exists(ram_target) and os.path.getsize(ram_target) > 10_000_000:
-        print("skip (已存在于内存盘):", os.path.basename(filename))
-        if not os.path.exists(comfy_target):
-            os.symlink(ram_target, comfy_target)
-        return comfy_target
+    comfy_target = os.path.join(COMFY, "models", rel_path)
+    ram_target = os.path.join(RAMDISK_DIR, "models", rel_path)
 
-    # 侦测本地磁盘剩余空间
     free_disk_gb = shutil.disk_usage("/content").free / (1024**3)
-
-    # 动态判定：本地磁盘低于安全阈值 25GB，或核心 text_encoders 优先常驻内存盘
-    use_ramdisk = (free_disk_gb < SAFE_DISK_FREE_GB) or ("text_encoders" in filename)
+    use_ramdisk = (free_disk_gb < SAFE_DISK_FREE_GB) or ("text_encoders" in rel_path)
 
     if use_ramdisk:
+        # 本地存在实体大文件时自动迁移至内存盘释放空间
+        if os.path.exists(comfy_target) and not os.path.islink(comfy_target) and os.path.getsize(comfy_target) > 10_000_000:
+            os.makedirs(os.path.dirname(ram_target), exist_ok=True)
+            shutil.move(comfy_target, ram_target)
+            os.symlink(ram_target, comfy_target)
+            return comfy_target
+
+        if os.path.exists(ram_target) and os.path.getsize(ram_target) > 10_000_000:
+            if not os.path.exists(comfy_target):
+                os.symlink(ram_target, comfy_target)
+            return comfy_target
+
+        target_dir = os.path.join(RAMDISK_DIR, "models", download_sub) if download_sub else os.path.join(RAMDISK_DIR, "models")
         os.makedirs(os.path.dirname(ram_target), exist_ok=True)
-        print(f"⚡ [内存盘分流] {os.path.basename(filename)} (本地盘余量 {free_disk_gb:.1f}GB，触发自动动态避让)")
-        path = hf_hub_download(repo_id=repo_id, filename=filename, local_dir=os.path.join(RAMDISK_DIR, "models"))
+        path = hf_hub_download(repo_id=repo_id, filename=hf_filename, local_dir=target_dir)
         os.makedirs(os.path.dirname(comfy_target), exist_ok=True)
         if os.path.islink(comfy_target) or os.path.exists(comfy_target):
             try:
@@ -110,106 +121,115 @@ def smart_download(repo_id: str, filename: str) -> str:
                 pass
         os.symlink(path, comfy_target)
     else:
-        os.makedirs(os.path.dirname(comfy_target), exist_ok=True)
-        print(f"💾 [本地磁盘] {os.path.basename(filename)} (本地盘余量 {free_disk_gb:.1f}GB)")
-        path = hf_hub_download(repo_id=repo_id, filename=filename, local_dir=os.path.join(COMFY, "models"))
+        if os.path.exists(comfy_target) and os.path.getsize(comfy_target) > 10_000_000:
+            return comfy_target
 
-    size_mb = os.path.getsize(path) / (1024**2)
-    print(f"   -> 就绪: {os.path.basename(path)} ({size_mb:.1f} MB)")
+        target_dir = os.path.join(COMFY, "models", download_sub) if download_sub else os.path.join(COMFY, "models")
+        os.makedirs(os.path.dirname(comfy_target), exist_ok=True)
+        path = hf_hub_download(repo_id=repo_id, filename=hf_filename, local_dir=target_dir)
+
     return comfy_target
 
-# 4. 执行主要模型下载（全自动双盘动态调度）
-files = [
-    ("Comfy-Org/MiniMax-H3", "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors"),
-    ("Comfy-Org/MiniMax-H3", "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors"),
-    ("Comfy-Org/MiniMax-H3", "vae/minimax_h3_video_vae_fp16.safetensors"),
-    ("Comfy-Org/MiniMax-H3", "vae/minimax_h3_audio_vae_fp32.safetensors"),
-    ("Comfy-Org/MiniMax-H3", "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"),
-    ("Comfy-Org/MiniMax-H3", "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors"),
-    ("Comfy-Org/MiniMax-H3", "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors"),
-    ("Comfy-Org/sam3.1", "checkpoints/sam3.1_multiplex_fp16.safetensors"),
-    ("Comfy-Org/Qwen-Image-2.1", "diffusion_models/qwen_image_2.1_int8_convrot.safetensors"),
-    ("Comfy-Org/Qwen-Image-2.1", "text_encoders/qwen3vl_8b_int8_convrot.safetensors"),
-    ("Comfy-Org/Qwen-Image-2.1", "vae/qwen_image_2.1_vae_bf16.safetensors"),
-]
+# ==============================================================================
+# 按需安装配置（按需设为 True/False，只下载当前需要的模型，避免漫长等待与超额占盘）
+# ==============================================================================
+ENABLE_H3_VIDEO       = True   # [模块 1] MiniMax-H3 视频底座（FL2VA + Ref2VA + Turbo LoRA + VAE + 32B编码器 + 3D放大器）
+ENABLE_CHARACTER_SWAP = True   # [模块 2] 视频人物替换扩展（SAM 3.1 遮罩追踪 + Character Swap LoRA + Relay画布）
+ENABLE_QWEN_IMAGE     = True   # [模块 3] Qwen-Image-2.1 静态生图（Qwen INT8 + 8B编码器 + VAE + BFS换脸）
+# ==============================================================================
+
+# 4. 执行主要模型按需下载（全自动双盘动态调度）
+files = []
+
+# --- [模块 1] MiniMax-H3 视频体系 ---
+if ENABLE_H3_VIDEO:
+    files.extend([
+        ("Comfy-Org/MiniMax-H3", "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"),
+        ("Comfy-Org/MiniMax-H3", "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors"),
+        ("Comfy-Org/MiniMax-H3", "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors"),
+        ("Comfy-Org/MiniMax-H3", "vae/minimax_h3_video_vae_fp16.safetensors"),
+        ("Comfy-Org/MiniMax-H3", "vae/minimax_h3_audio_vae_fp32.safetensors"),
+        ("Comfy-Org/MiniMax-H3", "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors"),
+        ("Comfy-Org/MiniMax-H3", "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors"),
+    ])
+
+# --- [模块 2] 视频人物替换与 SAM 3.1 分割追踪 ---
+if ENABLE_CHARACTER_SWAP:
+    files.append(("Comfy-Org/sam3.1", "checkpoints/sam3.1_multiplex_fp16.safetensors"))
+
+# --- [模块 3] Qwen-Image-2.1 生图体系 ---
+if ENABLE_QWEN_IMAGE:
+    files.extend([
+        ("Comfy-Org/Qwen-Image-2.1", "text_encoders/qwen3vl_8b_int8_convrot.safetensors"),
+        ("Comfy-Org/Qwen-Image-2.1", "diffusion_models/qwen_image_2.1_int8_convrot.safetensors"),
+        ("Comfy-Org/Qwen-Image-2.1", "vae/qwen_image_2.1_vae_bf16.safetensors"),
+    ])
 
 for repo_id, filename in files:
     smart_download(repo_id, filename)
 
-# 5. BFS 换脸与人物替换 LoRA 下载
-for name in (
-    "bfs_head_v1.1_qwen_2.1.safetensors",
-    "bfs_body_swap_v1.0_qwen_2.1.safetensors",
-):
-    smart_download("Alissonerdx/BFS-Best-Face-Swap", f"loras/{name}")
+# 5. BFS 换脸 LoRA 下载（随 Qwen-Image 模块）
+if ENABLE_QWEN_IMAGE:
+    for name in ("bfs_head_v1.1_qwen_2.1.safetensors", "bfs_body_swap_v1.0_qwen_2.1.safetensors"):
+        smart_download("Alissonerdx/BFS-Best-Face-Swap", name, local_category="loras")
 
-for name in (
-    "h3_character_swap_v1.5.safetensors",
-    "h3_character_swap_pro4500_1000.safetensors",
-):
-    smart_download("akatz-ai/MiniMax-H3-Character-Swap-LoRA", f"loras/{name}")
+# 6. Character Swap 专用 LoRA 与 Relay 画布工作流（随人物替换模块）
+if ENABLE_CHARACTER_SWAP:
+    for name in ("h3_character_swap_v1.5.safetensors", "h3_character_swap_pro4500_1000.safetensors"):
+        smart_download("akatz-ai/MiniMax-H3-Character-Swap-LoRA", name, local_category="loras")
 
-# 建立 Relay 工作流目录别名 (匹配 h3-v2-challenge-eval-20261013/v2-1000.safetensors 与 768p 别名)
-lora_dir = os.path.join(COMFY, "models", "loras")
-relay_sub = os.path.join(lora_dir, "h3-v2-challenge-eval-20261013")
-os.makedirs(relay_sub, exist_ok=True)
-v15_real = os.path.join(lora_dir, "h3_character_swap_v1.5.safetensors")
-v15_alias = os.path.join(relay_sub, "v2-1000.safetensors")
-if os.path.exists(v15_real) and not os.path.exists(v15_alias):
-    os.symlink(v15_real, v15_alias)
+    lora_dir = os.path.join(COMFY, "models", "loras")
+    relay_sub = os.path.join(lora_dir, "h3-v2-challenge-eval-20261013")
+    os.makedirs(relay_sub, exist_ok=True)
+    v15_real = os.path.join(lora_dir, "h3_character_swap_v1.5.safetensors")
+    v15_alias = os.path.join(relay_sub, "v2-1000.safetensors")
+    if os.path.exists(v15_real) and not os.path.exists(v15_alias):
+        os.symlink(v15_real, v15_alias)
 
-t8_real = os.path.join(lora_dir, "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors")
-t8_alias = os.path.join(lora_dir, "minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors")
-if os.path.exists(t8_real) and not os.path.exists(t8_alias):
-    os.symlink(t8_real, t8_alias)
+    wf_dir = os.path.join(COMFY, "user/default/workflows")
+    os.makedirs(wf_dir, exist_ok=True)
+    for wf in ("examples/H3-Character-Swap-Relay-V2.json", "examples/H3 Character Swap v1 Ref2VA.json"):
+        try:
+            wf_path = hf_hub_download(repo_id="akatz-ai/MiniMax-H3-Character-Swap-LoRA", filename=wf, local_dir="/content/wf_tmp")
+            dst_wf = os.path.join(wf_dir, os.path.basename(wf))
+            if not os.path.exists(dst_wf):
+                shutil.copy(wf_path, dst_wf)
+        except Exception:
+            pass
 
-# 6. 下载官方 Character Swap Relay 画布工作流至 ComfyUI 工作流列表
-wf_dir = os.path.join(COMFY, "user/default/workflows")
-os.makedirs(wf_dir, exist_ok=True)
-for wf in ("examples/H3-Character-Swap-Relay-V2.json", "examples/H3 Character Swap v1 Ref2VA.json"):
-    try:
-        wf_path = hf_hub_download(
-            repo_id="akatz-ai/MiniMax-H3-Character-Swap-LoRA",
-            filename=wf,
-            local_dir="/content/wf_tmp",
-        )
-        dst_wf = os.path.join(wf_dir, os.path.basename(wf))
-        if not os.path.exists(dst_wf):
-            shutil.copy(wf_path, dst_wf)
-            print("saved workflow:", os.path.basename(wf))
-    except Exception as e:
-        print("wf download notice:", e)
+# 7. 3D Latent 放大器与别名软链接（随 H3 视频模块）
+if ENABLE_H3_VIDEO:
+    t8_real = os.path.join(COMFY, "models/loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors")
+    t8_alias = os.path.join(COMFY, "models/loras/minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors")
+    if os.path.exists(t8_real) and not os.path.exists(t8_alias):
+        os.symlink(t8_real, t8_alias)
 
-# 7. 放大器下载与别名软链接
-up_target = smart_download(
-    "LBH-123-AI/Minimax_h3_latent_Upscaler",
-    "minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors"
-)
-up_dir = os.path.join(COMFY, "models/latent_upscale_models")
-real_up = os.path.join(up_dir, "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors")
-alias_up = os.path.join(up_dir, "minimax_h3_latent_upscaler_3d_bf16.safetensors")
-if not os.path.exists(real_up) and os.path.exists(up_target):
-    os.symlink(up_target, real_up)
-if not os.path.exists(alias_up) and os.path.exists(real_up):
-    os.symlink(real_up, alias_up)
+    up_target = smart_download(
+        "LBH-123-AI/Minimax_h3_latent_Upscaler",
+        "minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors"
+    )
+    up_dir = os.path.join(COMFY, "models/latent_upscale_models")
+    real_up = os.path.join(up_dir, "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors")
+    alias_up = os.path.join(up_dir, "minimax_h3_latent_upscaler_3d_bf16.safetensors")
+    if not os.path.exists(real_up) and os.path.exists(up_target):
+        os.symlink(up_target, real_up)
+    if not os.path.exists(alias_up) and os.path.exists(real_up):
+        os.symlink(real_up, alias_up)
 
-# 8. 文本编码器别名软链接
-enc = os.path.join(COMFY, "models/text_encoders")
-src = os.path.join(enc, "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors")
-dst = os.path.join(enc, "qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors")
-if os.path.exists(src) and not os.path.exists(dst):
-    os.symlink(src, dst)
+    enc = os.path.join(COMFY, "models/text_encoders")
+    src = os.path.join(enc, "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors")
+    dst = os.path.join(enc, "qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors")
+    if os.path.exists(src) and not os.path.exists(dst):
+        os.symlink(src, dst)
 
-# 9. 清理 Hugging Face 临时下载缓存，杜绝双重占盘
+# 9. 清理 Hugging Face 临时下载缓存
 hf_cache = os.path.expanduser("~/.cache/huggingface/hub")
 if os.path.exists(hf_cache):
     shutil.rmtree(hf_cache, ignore_errors=True)
-    print("HF 临时下载缓存已清理")
 
-# 10. 打印当前磁盘与内存盘占用情况
-print("\n--- 存储状态（智能双存盘已分配）---")
+# 10. 打印当前存储状态
 os.system("df -h / /mnt/ramdisk")
-print("ready")
+print("✅ 模型就绪")
 ```
 
 仓库要求登录时，先在 Colab 密钥里加 `HF_TOKEN`，再在这一格前面加：

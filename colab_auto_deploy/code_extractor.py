@@ -30,11 +30,11 @@ LEGACY_NAME_MAP = {
     "03_MiniMax-H3_生视频简易版.md": "02_MiniMax-H3_生视频简易版.md",
     "Google Colab 部署 Qwen-Image-2.1 生图简易版.md": "03_Qwen-Image-2.1_生图简易版.md",
     "04_Qwen-Image-2.1_生图简易版.md": "03_Qwen-Image-2.1_生图简易版.md",
-    "Google Colab 部署 AICG3D 模板集合.md": "04_MiniMax-H3_AICG3D长视频版.md",
-    "05_MiniMax-H3_AICG3D长视频.md": "04_MiniMax-H3_AICG3D长视频版.md",
-    "05_MiniMax-H3_AICG3D长视频版.md": "04_MiniMax-H3_AICG3D长视频版.md",
-    "设置 Cloudflare 转发 Colab 流量 skyai.help.md": "05_Cloudflare隧道配置.md",
-    "06_Cloudflare隧道配置.md": "05_Cloudflare隧道配置.md",
+    "Google Colab 部署 AICG3D 模板集合.md": "05_MiniMax-H3_AICG3D长视频版.md",
+    "04_MiniMax-H3_AICG3D长视频版.md": "05_MiniMax-H3_AICG3D长视频版.md",
+    "05_MiniMax-H3_AICG3D长视频.md": "05_MiniMax-H3_AICG3D长视频版.md",
+    "设置 Cloudflare 转发 Colab 流量 skyai.help.md": "06_Cloudflare隧道配置.md",
+    "05_Cloudflare隧道配置.md": "06_Cloudflare隧道配置.md",
 }
 
 

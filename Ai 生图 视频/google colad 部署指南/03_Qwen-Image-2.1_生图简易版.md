@@ -15,23 +15,33 @@
 
 ## 1. 克隆 ComfyUI 与核心插件
 
-先清空旧目录避免冲突，安装 ComfyUI 基础依赖与管理器插件。
+安装 ComfyUI 基础环境、ComfyUI-Manager 与 rgthree 快捷控制插件（非破坏性克隆，保留已有模型）。
 
 ```python
 %cd /content
-!rm -rf /content/ComfyUI
-!git clone --depth 1 https://github.com/comfyanonymous/ComfyUI.git
+import os, subprocess
+
+if not os.path.exists("/content/ComfyUI"):
+    !git clone --depth 1 https://github.com/comfyanonymous/ComfyUI.git /content/ComfyUI
+
 %cd /content/ComfyUI
-!pip install -r requirements.txt "pillow<13.0"
+!pip install -q -r requirements.txt "pillow<13.0"
 !pip install -q huggingface_hub hf_transfer
 
 # 安装必备节点：ComfyUI-Manager 与 rgthree 便捷控制节点
-%cd /content/ComfyUI/custom_nodes
-!git clone --depth 1 https://github.com/ltdrdata/ComfyUI-Manager.git
-!git clone --depth 1 https://github.com/rgthree/rgthree-comfy.git
+nodes = [
+    ("ComfyUI-Manager", "https://github.com/ltdrdata/ComfyUI-Manager.git"),
+    ("rgthree-comfy", "https://github.com/rgthree/rgthree-comfy.git"),
+]
 
+for folder, url in nodes:
+    target_path = f"/content/ComfyUI/custom_nodes/{folder}"
+    if not os.path.exists(target_path):
+        !git clone --depth 1 -q {url} {target_path}
+
+!pip install -q "pillow<13.0"
 %cd /content/ComfyUI
-print("基础环境与插件准备就绪！")
+print("✅ 基础环境与插件准备就绪！")
 ```
 
 ---
@@ -42,7 +52,7 @@ print("基础环境与插件准备就绪！")
 仅下载 Qwen 2.1 INT8 量化主干、8B 文本编码器、图像专用 VAE 以及 BFS 换脸/换装 LoRA。
 
 ```python
-import os
+import os, shutil
 from huggingface_hub import hf_hub_download
 
 os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
@@ -62,11 +72,8 @@ files = [
 for repo_id, filename in files:
     dst = os.path.join(COMFY, "models", filename)
     if os.path.exists(dst) and os.path.getsize(dst) > 10_000_000:
-        print("已存在跳过:", os.path.basename(dst))
         continue
-    print(f"正在下载: {filename} ...")
-    path = hf_hub_download(repo_id=repo_id, filename=filename, local_dir=os.path.join(COMFY, "models"))
-    print("完成:", os.path.basename(path), f"({round(os.path.getsize(path) / 1024**3, 2)} GB)")
+    hf_hub_download(repo_id=repo_id, filename=filename, local_dir=os.path.join(COMFY, "models"))
 
 # 2. 下载 BFS 高保真人脸替换与身体替换 LoRA
 lora_dir = os.path.join(COMFY, "models", "loras")
@@ -76,13 +83,16 @@ for name in (
 ):
     dst = os.path.join(lora_dir, name)
     if os.path.exists(dst) and os.path.getsize(dst) > 10_000_000:
-        print("已存在跳过 LoRA:", name)
         continue
-    print(f"正在下载 LoRA: {name} ...")
-    path = hf_hub_download(repo_id="Alissonerdx/BFS-Best-Face-Swap", filename=name, local_dir=lora_dir)
-    print("完成 LoRA:", os.path.basename(path), f"({round(os.path.getsize(path) / 1024**2, 1)} MB)")
+    hf_hub_download(repo_id="Alissonerdx/BFS-Best-Face-Swap", filename=name, local_dir=lora_dir)
 
-print("\n🎉 所有生图权重下载完毕，随时可以启动！")
+# 3. 清理缓存并查看存储
+hf_cache = os.path.expanduser("~/.cache/huggingface/hub")
+if os.path.exists(hf_cache):
+    shutil.rmtree(hf_cache, ignore_errors=True)
+
+os.system("df -h /")
+print("✅ Qwen-Image-2.1 生图权重就绪！")
 ```
 
 > 💡 **提示**：若下载时遇到权限提示，可先在 Colab 侧边栏「密钥 (Secrets)」中添加 `HF_TOKEN`，并在上方代码最前加上：

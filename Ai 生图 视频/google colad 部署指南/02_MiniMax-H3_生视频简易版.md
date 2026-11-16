@@ -15,96 +15,153 @@
 
 ## 1. 克隆 ComfyUI 与视频专用插件
 
-先清理环境，一并安装视频生成专用的 KJNodes、VideoHelperSuite、YCNodes、SelfLift 与 rgthree 插件并补齐依赖。
+安装视频生成专用的 KJNodes、VideoHelperSuite、YCNodes、SelfLift、rgthree、ComfyMath、ComfyUI_essentials 与 ComfyUI-Easy-Use 插件并锁死依赖（非破坏性克隆，保留已有模型）。
 
 ```python
 %cd /content
-!rm -rf /content/ComfyUI
-!git clone --depth 1 https://github.com/comfyanonymous/ComfyUI.git
+import os, subprocess
+
+if not os.path.exists("/content/ComfyUI"):
+    !git clone --depth 1 https://github.com/comfyanonymous/ComfyUI.git /content/ComfyUI
+
 %cd /content/ComfyUI
-!pip install -r requirements.txt "pillow<13.0"
+!pip install -q -r requirements.txt "pillow<13.0"
 !pip install -q huggingface_hub hf_transfer
 
 # 安装视频工作流必备插件
-%cd /content/ComfyUI/custom_nodes
-!git clone --depth 1 https://github.com/ltdrdata/ComfyUI-Manager.git
-!git clone --depth 1 https://github.com/kijai/ComfyUI-KJNodes.git
-!git clone --depth 1 https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite.git
-!git clone --depth 1 https://github.com/yichengup/ComfyUI-YCNodes-MiniMax-H3.git
-!git clone --depth 1 https://github.com/facok/comfyui-SelfLift.git
-!git clone --depth 1 https://github.com/rgthree/rgthree-comfy.git
+nodes = [
+    ("ComfyUI-Manager", "https://github.com/ltdrdata/ComfyUI-Manager.git", False),
+    ("rgthree-comfy", "https://github.com/rgthree/rgthree-comfy.git", False),
+    ("ComfyMath", "https://github.com/evanspearman/ComfyMath.git", False),
+    ("ComfyUI-Easy-Use", "https://github.com/yolain/ComfyUI-Easy-Use.git", True),
+    ("ComfyUI_essentials", "https://github.com/cubiq/ComfyUI_essentials.git", True),
+    ("ComfyUI-VideoHelperSuite", "https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite.git", True),
+    ("ComfyUI-KJNodes", "https://github.com/kijai/ComfyUI-KJNodes.git", True),
+    ("ComfyUI-YCNodes-MiniMax-H3", "https://github.com/yichengup/ComfyUI-YCNodes-MiniMax-H3.git", False),
+    ("comfyui-SelfLift", "https://github.com/facok/comfyui-SelfLift.git", False),
+]
 
-# 安装插件专属依赖
-%cd /content/ComfyUI/custom_nodes/ComfyUI-KJNodes
-!pip install -q -r requirements.txt
-%cd /content/ComfyUI/custom_nodes/ComfyUI-VideoHelperSuite
-!pip install -q -r requirements.txt
+for folder, url, has_req in nodes:
+    target_path = f"/content/ComfyUI/custom_nodes/{folder}"
+    if not os.path.exists(target_path):
+        !git clone --depth 1 -q {url} {target_path}
+    if has_req and os.path.exists(f"{target_path}/requirements.txt"):
+        !pip install -q -r {target_path}/requirements.txt "pillow<13.0"
 
+!pip install -q "pillow<13.0"
 %cd /content/ComfyUI
-print("✨ ComfyUI 与视频全套插件安装完成！")
+print("✅ ComfyUI 与视频全套插件安装完成！")
 ```
 
 ---
 
-## 2. 一键高速下载 MiniMax-H3 视频权重
+## 2. 挂载 60GB 内存盘与下载 MiniMax-H3 权重（防爆盘方案）
 
-启用 `hf_transfer` 极速并发下载引擎，包含断点续传保护，并自动为 SelfLift 和文本编码器创建必需的别名软链接。
+启用 60GB RAMDisk 内存盘：将约 18GB 的 32B 文本编码器转移至内存盘，物理磁盘占用降至 ~45GB（立省 18GB），且文本编码加载速度提升数十倍。包含断点续传保护与别名软链接。
 
 ```python
-import os
+import os, shutil, subprocess
 from huggingface_hub import hf_hub_download
 
 os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
 COMFY = "/content/ComfyUI"
+RAMDISK_DIR = "/mnt/ramdisk"
+SAFE_DISK_FREE_GB = 25.0
 
-# 创建模型目录结构
+# 1. 挂载 60GB 内存盘
+if not os.path.ismount(RAMDISK_DIR):
+    os.makedirs(RAMDISK_DIR, exist_ok=True)
+    subprocess.run(["mount", "-t", "tmpfs", "-o", "size=60G", "tmpfs", RAMDISK_DIR], check=False)
+
+# 2. 基础目录初始化
 for folder in ("loras", "vae", "text_encoders", "diffusion_models", "latent_upscale_models"):
     os.makedirs(os.path.join(COMFY, "models", folder), exist_ok=True)
+    os.makedirs(os.path.join(RAMDISK_DIR, "models", folder), exist_ok=True)
 
-# 1. 下载 MiniMax-H3 核心视频模型
+# 3. 智能双存盘下载函数
+def smart_download(repo_id: str, hf_filename: str) -> str:
+    comfy_target = os.path.join(COMFY, "models", hf_filename)
+    ram_target = os.path.join(RAMDISK_DIR, "models", hf_filename)
+
+    free_disk_gb = shutil.disk_usage("/content").free / (1024**3)
+    use_ramdisk = (free_disk_gb < SAFE_DISK_FREE_GB) or ("text_encoders" in hf_filename)
+
+    if use_ramdisk:
+        if os.path.exists(comfy_target) and not os.path.islink(comfy_target) and os.path.getsize(comfy_target) > 10_000_000:
+            os.makedirs(os.path.dirname(ram_target), exist_ok=True)
+            shutil.move(comfy_target, ram_target)
+            os.symlink(ram_target, comfy_target)
+            return comfy_target
+
+        if os.path.exists(ram_target) and os.path.getsize(ram_target) > 10_000_000:
+            if not os.path.exists(comfy_target):
+                os.symlink(ram_target, comfy_target)
+            return comfy_target
+
+        os.makedirs(os.path.dirname(ram_target), exist_ok=True)
+        path = hf_hub_download(repo_id=repo_id, filename=hf_filename, local_dir=os.path.join(RAMDISK_DIR, "models"))
+        os.makedirs(os.path.dirname(comfy_target), exist_ok=True)
+        if os.path.islink(comfy_target) or os.path.exists(comfy_target):
+            try:
+                os.remove(comfy_target)
+            except Exception:
+                pass
+        os.symlink(path, comfy_target)
+    else:
+        if os.path.exists(comfy_target) and os.path.getsize(comfy_target) > 10_000_000:
+            return comfy_target
+
+        os.makedirs(os.path.dirname(comfy_target), exist_ok=True)
+        path = hf_hub_download(repo_id=repo_id, filename=hf_filename, local_dir=os.path.join(COMFY, "models"))
+
+    return comfy_target
+
+# 4. 下载核心视频模型
 files = [
-    ("Comfy-Org/MiniMax-H3", "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors"),
-    ("Comfy-Org/MiniMax-H3", "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors"),
-    ("Comfy-Org/MiniMax-H3", "vae/minimax_h3_video_vae_fp16.safetensors"),
-    ("Comfy-Org/MiniMax-H3", "vae/minimax_h3_audio_vae_fp32.safetensors"),
     ("Comfy-Org/MiniMax-H3", "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"),
     ("Comfy-Org/MiniMax-H3", "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors"),
     ("Comfy-Org/MiniMax-H3", "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors"),
+    ("Comfy-Org/MiniMax-H3", "vae/minimax_h3_video_vae_fp16.safetensors"),
+    ("Comfy-Org/MiniMax-H3", "vae/minimax_h3_audio_vae_fp32.safetensors"),
+    ("Comfy-Org/MiniMax-H3", "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors"),
+    ("Comfy-Org/MiniMax-H3", "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors"),
 ]
 
 for repo_id, filename in files:
-    dst = os.path.join(COMFY, "models", filename)
-    if os.path.exists(dst) and os.path.getsize(dst) > 10_000_000:
-        print("已存在跳过:", os.path.basename(dst))
-        continue
-    print(f"正在下载: {filename} ...")
-    path = hf_hub_download(repo_id=repo_id, filename=filename, local_dir=os.path.join(COMFY, "models"))
-    print("完成:", os.path.basename(path), f"({round(os.path.getsize(path) / 1024**3, 2)} GB)")
+    smart_download(repo_id, filename)
 
-# 2. 下载 3D Latent 视频放大器模型并建立 SelfLift 软链接
-print("正在下载 3D Latent 放大器...")
-up_repo = "minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors"
-up_src = hf_hub_download(
-    repo_id="LBH-123-AI/Minimax_h3_latent_Upscaler",
-    filename=up_repo,
-    local_dir=os.path.join(COMFY, "models"),
+# 5. 下载 3D Latent 视频放大器模型并建立软链接
+up_target = smart_download(
+    "LBH-123-AI/Minimax_h3_latent_Upscaler",
+    "minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors"
 )
 up_dir = os.path.join(COMFY, "models/latent_upscale_models")
 real = os.path.join(up_dir, "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors")
 alias = os.path.join(up_dir, "minimax_h3_latent_upscaler_3d_bf16.safetensors")
-if not os.path.exists(real):
-    os.symlink(os.path.abspath(up_src), real)
-if not os.path.exists(alias):
+if not os.path.exists(real) and os.path.exists(up_target):
+    os.symlink(up_target, real)
+if not os.path.exists(alias) and os.path.exists(real):
     os.symlink(real, alias)
 
-# 3. 建立 32B 文本编码器别名兼容
+# 6. 建立 32B 文本编码器与 768p 别名兼容
 enc_dir = os.path.join(COMFY, "models/text_encoders")
-src_enc = "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
+src_enc = os.path.join(enc_dir, "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors")
 dst_enc = os.path.join(enc_dir, "qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors")
-if not os.path.exists(dst_enc):
+if os.path.exists(src_enc) and not os.path.exists(dst_enc):
     os.symlink(src_enc, dst_enc)
 
-print("\n🎉 MiniMax-H3 全套视频权重与软链接配置完成！")
+t8_real = os.path.join(COMFY, "models/loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors")
+t8_alias = os.path.join(COMFY, "models/loras/minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors")
+if os.path.exists(t8_real) and not os.path.exists(t8_alias):
+    os.symlink(t8_real, t8_alias)
+
+# 7. 清理缓存并查看存储
+hf_cache = os.path.expanduser("~/.cache/huggingface/hub")
+if os.path.exists(hf_cache):
+    shutil.rmtree(hf_cache, ignore_errors=True)
+
+os.system("df -h / /mnt/ramdisk")
+print("✅ MiniMax-H3 视频权重与软链接就绪！")
 ```
 
 ---
@@ -179,7 +236,7 @@ print("=" * 65)
 
 # ---------- 5. 启动 ComfyUI ----------
 # 实时流式输出加载与推理日志，同时留存到 /content/comfy.log
-!python -u main.py --listen 0.0.0.0 --port 8188 --enable-cors-header 2>&1 | tee /content/comfy.log
+!python -u main.py --listen 0.0.0.0 --port 8188 --highvram --enable-cors-header 2>&1 | tee /content/comfy.log
 ```
 
 ---
