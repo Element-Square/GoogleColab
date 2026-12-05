@@ -1,8 +1,8 @@
-# Qwen-Image-2.1 AI 生图与编辑 Colab 部署指南（免 Cloudflare 简易版）
+# Qwen-Image-2.1 AI 生图与编辑 Colab 部署指南（Cloudflare 直连版）
 
 本指南专为 **Qwen-Image-2.1 图像生成、精准编辑与 BFS 换脸/换装** 打造。  
 相比原本合辑，已剥离所有视频模型与冗余插件，**磁盘占用从 80GB 骤降至约 20GB**。  
-完全移除了繁琐的 Cloudflare 命名隧道配置，直接采用 **Colab 原生直连 + Localtunnel 双通道**，开箱即用！
+已集成 **Cloudflare 隧道（`skyai.help`）+ Colab 原生直连双通道**，开箱即用！
 
 ---
 
@@ -103,17 +103,16 @@ print("✅ Qwen-Image-2.1 生图权重就绪！")
 
 ---
 
-## 3. 免 Cloudflare 一键启动
+## 3. Cloudflare 一键启动
 
 本启动单元格已集成：
 1. **GPU 呼吸保活**：后台低功耗脉冲防机房空闲回收；
-2. **Colab 原生直连地址**：无需外网穿透，直接利用官方代理通道毫秒直连；
-3. **Localtunnel 备用穿透**：无需任何账号注册，开箱生成公网链接（含密码自动提取）。
+2. **Cloudflare 访问地址**：自动连接 `skyai.help` 命名隧道，直接点击公网访问；
+3. **Colab 原生直连地址**：官方原生代理通道备用。
 
 ```python
 %cd /content/ComfyUI
-import os, time, socket, subprocess, threading
-import urllib.request
+import os, time, shutil, subprocess, threading
 from google.colab.output import eval_js
 
 # ---------- 1. GPU 空闲回收防护（后台静默运行）----------
@@ -134,46 +133,47 @@ print("⚡ GPU 呼吸守护线程已开启")
 
 # ---------- 2. 清理旧进程与端口占用 ----------
 !fuser -k 8188/tcp > /dev/null 2>&1
-time.sleep(1)
+!killall cloudflared > /dev/null 2>&1
+time.sleep(2)
 
-# ---------- 3. 启动 Localtunnel 备用公网隧道 ----------
+# ---------- 3. 启动 Cloudflare 命名隧道 (skyai.help) ----------
+if not shutil.which("cloudflared"):
+    !wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -O /usr/local/bin/cloudflared
+    !chmod +x /usr/local/bin/cloudflared
+
+token = "eyJhIjoiNWVkZTQ5NWI5MGIzYzUzZDQzNzQ5M2U1YzhjOTA3MjIiLCJ0IjoiMDA0ZWQ1NDgtM2U5YS00M2YzLWE5ZjctYWMzYzEyYmEyNDMwIiwicyI6Ik1qUm1NREZoTmpndFptRTBOQzAwTm1ReExXSmpaalV0WWpSaVptUmhZMkl5WmpNNFptVmxNak16WlRVdE56VTVNaTAwTkdFMExUa3pNMlV0WldReU0ySmtNemc1WW1NMSJ9"
 subprocess.Popen(
-    ["npx", "-y", "localtunnel", "--port", "8188"],
-    stdout=open("/content/localtunnel.log", "w"),
-    stderr=subprocess.STDOUT
+    ["cloudflared", "tunnel", "--no-autoupdate", "--protocol", "http2", "run", "--token", token],
+    stdout=open("/content/cloudflared.log", "w"),
+    stderr=subprocess.STDOUT,
 )
 
-time.sleep(4)
-public_ip = "获取中"
-try:
-    public_ip = urllib.request.urlopen("https://ipv4.icanhazip.com", timeout=5).read().decode("utf8").strip()
-except Exception:
-    pass
+ok = False
+for _ in range(40):
+    time.sleep(1)
+    if os.path.exists("/content/cloudflared.log"):
+        log = open("/content/cloudflared.log").read()
+        if "Registered tunnel connection" in log:
+            ok = True
+            break
+        if "ERR" in log or "Unauthorized" in log or "Incorrect Usage" in log:
+            print(log[-800:])
+            break
 
-tunnel_url = ""
-if os.path.exists("/content/localtunnel.log"):
-    for line in open("/content/localtunnel.log"):
-        if "url is:" in line:
-            tunnel_url = line.strip().split("url is:")[-1].strip()
-
-# ---------- 4. 输出连接信息 ----------
+# ---------- 4. 打印 Cloudflare + Colab 原生双访问地址 ----------
 print("=" * 65)
+print("🌐 Cloudflare 访问地址:", "https://skyai.help/?frontend=classic" if ok else "还没连上 (隧道注册中...)")
 try:
     colab_url = eval_js("google.colab.kernel.proxyPort(8188)")
-    print("🚀【首选·原生直连】点击直接打开:")
-    print("   " + colab_url + "?frontend=classic")
-except Exception:
-    pass
-
-if tunnel_url:
-    print("\n🌐【备用·公网直连】若原生打不开可访问:")
-    print("   " + tunnel_url + "/?frontend=classic")
-    print("   * 备用地址访问密码 (Tunnel Password):", public_ip)
+    print("🚀 Colab 原生直连地址:", colab_url)
+    print("🚀 Colab 原生直连 (经典前端):", colab_url + "?frontend=classic")
+except Exception as e:
+    print("   原生直连获取失败:", e)
 print("=" * 65)
 
 # ---------- 5. 启动 ComfyUI 主程序 ----------
 # 实时流式输出加载与推理日志，同时留存到 /content/comfy.log
-!python -u main.py --listen 0.0.0.0 --port 8188 --enable-cors-header 2>&1 | tee /content/comfy.log
+!python -u main.py --listen 0.0.0.0 --port 8188 --reserve-vram 4.0 --enable-cors-header 2>&1 | tee /content/comfy.log
 ```
 
 ---

@@ -64,7 +64,7 @@ Qwen 只下 int8。`qwen_image_2.1_bf16`（14.2GB）和 `qwen3vl_8b_bf16`（17.5
 > - **智能溢出策略**：下载时实时监控本地盘余量。核心大体积文本编码器（约 27GB）优先进内存盘；其余模型下载时，一旦本地盘低于 25GB 安全红线，**全自动溢出存入内存盘并自动建立软链接**，对 ComfyUI 100% 透明无感，从根本上防止任何爆盘！
 
 ```python
-import os, shutil, subprocess
+import os, shutil, subprocess, psutil
 from huggingface_hub import hf_hub_download
 
 os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
@@ -72,15 +72,17 @@ COMFY = "/content/ComfyUI"
 RAMDISK_DIR = "/mnt/ramdisk"
 SAFE_DISK_FREE_GB = 25.0  # 本地磁盘安全红线（保留 25GB 给系统与渲染缓存，低于此值自动溢出到内存盘）
 
-# 1. 确保挂载 60GB 内存盘
-if not os.path.ismount(RAMDISK_DIR):
+# 1. 内存安全检测：仅高内存实例 (>60GB，如 A100) 挂载 60GB 内存盘，T4/L4 直接走本地盘防 OOM 断连
+has_high_ram = (psutil.virtual_memory().total / (1024**3)) > 60.0
+if has_high_ram and not os.path.ismount(RAMDISK_DIR):
     os.makedirs(RAMDISK_DIR, exist_ok=True)
     subprocess.run(["mount", "-t", "tmpfs", "-o", "size=60G", "tmpfs", RAMDISK_DIR], check=False)
 
 # 2. 基础目录初始化
 for folder in ("loras", "vae", "text_encoders", "diffusion_models", "latent_upscale_models", "checkpoints"):
     os.makedirs(os.path.join(COMFY, "models", folder), exist_ok=True)
-    os.makedirs(os.path.join(RAMDISK_DIR, "models", folder), exist_ok=True)
+    if has_high_ram:
+        os.makedirs(os.path.join(RAMDISK_DIR, "models", folder), exist_ok=True)
 
 # 3. 智能双存盘动态分配下载函数
 def smart_download(repo_id: str, hf_filename: str, local_category: str = "") -> str:
@@ -95,7 +97,7 @@ def smart_download(repo_id: str, hf_filename: str, local_category: str = "") -> 
     ram_target = os.path.join(RAMDISK_DIR, "models", rel_path)
 
     free_disk_gb = shutil.disk_usage("/content").free / (1024**3)
-    use_ramdisk = (free_disk_gb < SAFE_DISK_FREE_GB) or ("text_encoders" in rel_path)
+    use_ramdisk = has_high_ram and ((free_disk_gb < SAFE_DISK_FREE_GB) or ("text_encoders" in rel_path))
 
     if use_ramdisk:
         # 本地存在实体大文件时自动迁移至内存盘释放空间
@@ -197,8 +199,11 @@ if ENABLE_CHARACTER_SWAP:
         except Exception:
             pass
 
-# 7. 3D Latent 放大器与别名软链接（随 H3 视频模块）
+# 7. 3D Latent 放大器、去油 LoRA 与别名软链接（随 H3 视频模块）
 if ENABLE_H3_VIDEO:
+    smart_download("fal/MiniMax-H3-Realism-People-LoRA", "h3-realism-people-t2v-i2v-r2v.safetensors", local_category="loras")
+    smart_download("prithivMLmods/MiniMax-H3-Facial-Realism-CloseUp", "minimax-h3-facial-realism-closeup-cp2000.safetensors", local_category="loras")
+
     t8_real = os.path.join(COMFY, "models/loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors")
     t8_alias = os.path.join(COMFY, "models/loras/minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors")
     if os.path.exists(t8_real) and not os.path.exists(t8_alias):
@@ -216,6 +221,8 @@ if ENABLE_H3_VIDEO:
     if not os.path.exists(alias_up) and os.path.exists(real_up):
         os.symlink(real_up, alias_up)
 
+# 8. 32B 文本编码器兼容软链接（随 H3 视频体系）
+if ENABLE_H3_VIDEO:
     enc = os.path.join(COMFY, "models/text_encoders")
     src = os.path.join(enc, "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors")
     dst = os.path.join(enc, "qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors")
@@ -228,7 +235,7 @@ if os.path.exists(hf_cache):
     shutil.rmtree(hf_cache, ignore_errors=True)
 
 # 10. 打印当前存储状态
-os.system("df -h / /mnt/ramdisk")
+os.system("df -h / /mnt/ramdisk" if has_high_ram else "df -h /")
 print("✅ 模型就绪")
 ```
 
@@ -260,7 +267,7 @@ DNS：`skyai.help` 的 `@` 是 CNAME，目标 `004ed548-3e9a-43f3-a9f7-ac3c12ba2
 
 ## 4. 启动
 
-A100 80GB 用 `--highvram`。`--no-autoupdate` 和 `--protocol http2` 必须放在 `run` 前面。Colab 上 QUIC 缓冲不够，不用 HTTP/2 时 WebSocket 会被掐断。
+A100 80GB 去掉 `--highvram`，改用默认智能显存卸载 + `--reserve-vram 4.0`（预留 4GB 防爆显存）。`--no-autoupdate` 和 `--protocol http2` 必须放在 `run` 前面。Colab 上 QUIC 缓冲不够，不用 HTTP/2 时 WebSocket 会被掐断。
 
 ```python
 %cd /content/ComfyUI
@@ -322,7 +329,7 @@ except Exception:
 print("=" * 60)
 
 # 启动 ComfyUI 并实时输出日志（日志直接实时打印在下方，同时写入 /content/comfy.log）
-!python -u main.py --listen 0.0.0.0 --port 8188 --highvram --enable-cors-header 2>&1 | tee /content/comfy.log
+!python -u main.py --listen 0.0.0.0 --port 8188 --reserve-vram 4.0 --enable-cors-header 2>&1 | tee /content/comfy.log
 ```
 
 打印出地址后再开。用无痕窗口。白屏或停在标志，用带 `?frontend=classic` 的这个。Colab 断了重跑这一格，域名不用改。不要执行 `killall python`。
@@ -331,7 +338,7 @@ print("=" * 60)
 > - 运行上述命令后，单元格会保持运行并**实时流式输出日志**（包括节点加载、接收 Prompt、采样进度与报错详情）。
 > - 若需要将其转入后台静默运行，可将最后一行替换为：
 >   ```python
->   subprocess.Popen(["python", "main.py", "--listen", "0.0.0.0", "--port", "8188", "--highvram", "--enable-cors-header"], stdout=open("/content/comfy.log", "w"), stderr=subprocess.STDOUT)
+>   subprocess.Popen(["python", "main.py", "--listen", "0.0.0.0", "--port", "8188", "--reserve-vram", "4.0", "--enable-cors-header"], stdout=open("/content/comfy.log", "w"), stderr=subprocess.STDOUT)
 >   ```
 
 排错与日志查看：
@@ -375,7 +382,8 @@ setInterval(() => document.querySelector("colab-connect-button")?.click(), 60000
 | 参考视频 / 双采 | `minimax_h3_ref2va_pruned_int8_convrot.safetensors` | `minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors` |
 | 视频人物替换 (Character Swap) | `minimax_h3_ref2va_pruned_int8_convrot.safetensors` | `h3_character_swap_v1.5.safetensors` (1.0) + `minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors` (1.0) |
 
-放大器选 `minimax_h3_latent_upscaler_3d_bf16.safetensors`。`vae_name` 必须是 video VAE，`audio_vae` 必须是 audio VAE。
+放大器选 `minimax_h3_latent_upscaler_3d_bf16.safetensors`。`vae_name` 必须是 video VAE，`audio_vae` 必须是 audio VAE。  
+*去油 / 写实增强（可选）*：可在 Turbo LoRA 后串联 `h3-realism-people-t2v-i2v-r2v.safetensors`（通用人像去油）或 `minimax-h3-facial-realism-closeup-cp2000.safetensors`（面部特写），推荐强度 `0.4 ~ 0.7`。
 
 ## 6. Qwen-Image-2.1 编辑
 
@@ -414,3 +422,4 @@ setInterval(() => document.querySelector("colab-connect-button")?.click(), 60000
 - **提示词编写格式（Prompt）**：
   在原生参考节点中明确指示替换对象与目标角色：
   > Replace the selected person in <Video 1> with the character in <Picture 1>. Keep the reference character's face, hair and clothing. Follow the source performance's pose, gaze, expression and movement. Preserve the scene and the other people.
+

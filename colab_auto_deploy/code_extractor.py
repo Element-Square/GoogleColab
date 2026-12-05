@@ -30,11 +30,18 @@ LEGACY_NAME_MAP = {
     "03_MiniMax-H3_生视频简易版.md": "02_MiniMax-H3_生视频简易版.md",
     "Google Colab 部署 Qwen-Image-2.1 生图简易版.md": "03_Qwen-Image-2.1_生图简易版.md",
     "04_Qwen-Image-2.1_生图简易版.md": "03_Qwen-Image-2.1_生图简易版.md",
+    "Google Colab 部署 MiniMax-H3-Image.md": "04_MiniMax-H3-Image_生图简易版.md",
+    "04_MiniMax-H3-Image_生图简易版.md": "04_MiniMax-H3-Image_生图简易版.md",
     "Google Colab 部署 AICG3D 模板集合.md": "05_MiniMax-H3_AICG3D长视频版.md",
     "04_MiniMax-H3_AICG3D长视频版.md": "05_MiniMax-H3_AICG3D长视频版.md",
     "05_MiniMax-H3_AICG3D长视频.md": "05_MiniMax-H3_AICG3D长视频版.md",
     "设置 Cloudflare 转发 Colab 流量 skyai.help.md": "06_Cloudflare隧道配置.md",
     "05_Cloudflare隧道配置.md": "06_Cloudflare隧道配置.md",
+    "07_AICG3D-PoseSwap_一键换脸换姿换装.md": "07_AICG3D-PoseSwap_一键换脸换姿换装.md",
+    "Google Colab 部署 comfyui-aicg3d-PoseSwap.md": "07_AICG3D-PoseSwap_一键换脸换姿换装.md",
+    "comfyui-aicg3d-PoseSwap.md": "07_AICG3D-PoseSwap_一键换脸换姿换装.md",
+    "08_MOSS-Image-Edit_指令改图简易版.md": "08_MOSS-Image-Edit_指令改图简易版.md",
+    "Moss-Image-Edit.md": "08_MOSS-Image-Edit_指令改图简易版.md",
 }
 
 
@@ -131,16 +138,11 @@ if not os.path.exists("/content/ComfyUI/main.py"):
     print("未检测到 ComfyUI，自动执行克隆与核心依赖准备...")
     !rm -rf /content/ComfyUI
     !git clone --depth 1 https://github.com/comfyanonymous/ComfyUI.git /content/ComfyUI
-    !pip install -q -r /content/ComfyUI/requirements.txt huggingface_hub
+    !pip install -q -r /content/ComfyUI/requirements.txt huggingface_hub "pillow<13.0"
     %cd /content/ComfyUI/custom_nodes
     !git clone --depth 1 https://github.com/ltdrdata/ComfyUI-Manager.git
-    !git clone --depth 1 https://github.com/kijai/ComfyUI-KJNodes.git
-    !git clone --depth 1 https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite.git
-    !git clone --depth 1 https://github.com/yichengup/ComfyUI-YCNodes-MiniMax-H3.git
-    !git clone --depth 1 https://github.com/facok/comfyui-SelfLift.git
     !git clone --depth 1 https://github.com/rgthree/rgthree-comfy.git
-    !pip install -q -r /content/ComfyUI/custom_nodes/ComfyUI-KJNodes/requirements.txt
-    !pip install -q -r /content/ComfyUI/custom_nodes/ComfyUI-VideoHelperSuite/requirements.txt
+    !pip install -q "pillow<13.0"
     %cd /content/ComfyUI
 # ----------------------------------------------------------------'''
         if "%cd /content/ComfyUI" in code_text:
@@ -176,15 +178,20 @@ def _extract_from_markdown(
         # 代码块开始
         if not in_code_block and stripped.startswith("```"):
             lang = stripped[3:].strip().lower()
-            if lang in ["python", "py", "bash", "sh", ""]:
-                in_code_block = True
-                current_lang = lang if lang else "python"
-                current_code_lines = []
+            in_code_block = True
+            current_lang = lang
+            current_code_lines = []
             continue
 
         # 代码块结束
         if in_code_block and stripped.startswith("```"):
             in_code_block = False
+            # 仅处理 Python / Shell 类可执行代码单元格，跳过说明性的 javascript/json 等
+            if current_lang not in ["python", "py", "bash", "sh", ""]:
+                current_code_lines = []
+                current_lang = ""
+                continue
+
             code_text = "\n".join(current_code_lines).strip()
             if code_text:
                 # 排除单纯的排错片段（如 !tail -f /content/comfy.log，若作为独立单元格容易卡死顺序执行）
@@ -274,10 +281,11 @@ def generate_ipynb_file(file_path: Path, output_ipynb: Optional[Path] = None, to
 
     output_ipynb.parent.mkdir(parents=True, exist_ok=True)
 
+    import uuid
     notebook_cells = [
         {
             "cell_type": "markdown",
-            "metadata": {},
+            "metadata": {"id": uuid.uuid4().hex[:12]},
             "source": [
                 f"# 自动化部署笔记本: {file_path.stem}\n",
                 f"源文件: `{file_path.name}`\n",
@@ -289,7 +297,7 @@ def generate_ipynb_file(file_path: Path, output_ipynb: Optional[Path] = None, to
     for cell in cells_data:
         notebook_cells.append({
             "cell_type": "markdown",
-            "metadata": {},
+            "metadata": {"id": uuid.uuid4().hex[:12]},
             "source": [f"### {cell['title']}\n"]
         })
 
@@ -300,7 +308,7 @@ def generate_ipynb_file(file_path: Path, output_ipynb: Optional[Path] = None, to
         notebook_cells.append({
             "cell_type": "code",
             "execution_count": None,
-            "metadata": {},
+            "metadata": {"id": uuid.uuid4().hex[:12]},
             "outputs": [],
             "source": code_lines
         })
@@ -310,8 +318,9 @@ def generate_ipynb_file(file_path: Path, output_ipynb: Optional[Path] = None, to
         "metadata": {
             "accelerator": "GPU",
             "colab": {
-                "name": f"{file_path.stem}_deploy",
-                "provenance": []
+                "name": file_path.stem,
+                "provenance": [],
+                "gpuType": "A100"
             },
             "kernelspec": {
                 "display_name": "Python 3",

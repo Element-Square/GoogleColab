@@ -107,7 +107,7 @@ except Exception:
 print("=" * 60)
 
 # 启动 ComfyUI 并实时输出日志（日志直接实时打印在下方，同时写入 /content/comfy.log）
-!python -u main.py --listen 0.0.0.0 --port 8188 --highvram --enable-cors-header 2>&1 | tee /content/comfy.log
+!python -u main.py --listen 0.0.0.0 --port 8188 --reserve-vram 4.0 --enable-cors-header 2>&1 | tee /content/comfy.log
 ```
 
 打印出地址后，概述页应从非活动变成活动，活动副本大于 0。用无痕窗口打开。白屏用带 `?frontend=classic` 的地址。
@@ -116,7 +116,7 @@ print("=" * 60)
 > - 运行上述命令后，单元格会保持运行并**实时流式输出日志**（包括节点加载、接收 Prompt、采样进度与报错详情）。
 > - 若需要将其转入后台静默运行，可将最后一行替换为：
 >   ```python
->   subprocess.Popen(["python", "main.py", "--listen", "0.0.0.0", "--port", "8188", "--highvram", "--enable-cors-header"], stdout=open("/content/comfy.log", "w"), stderr=subprocess.STDOUT)
+>   subprocess.Popen(["python", "main.py", "--listen", "0.0.0.0", "--port", "8188", "--reserve-vram", "4.0", "--enable-cors-header"], stdout=open("/content/comfy.log", "w"), stderr=subprocess.STDOUT)
 >   ```
 
 Colab 断了只重跑这一格。子域名和 token 不用换。不要执行 `killall python`。

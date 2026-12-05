@@ -1,13 +1,13 @@
-# MiniMax-H3 AI 视频生成 Colab 部署指南（免 Cloudflare 简易版）
+# MiniMax-H3 AI 视频生成 Colab 部署指南（Cloudflare 直连版）
 
 本指南专为 **MiniMax-H3 图生视频 (FL2VA)、参考视频生视频 (Ref2VA) 与 SelfLift 双采高清生成** 打造。  
 相比原本合辑，已彻底剥离 Qwen 生图冗余模型，**专注于超强视频生成链路**。  
-完全移除繁琐且门槛极高的 Cloudflare 命名隧道，采用 **Colab 原生直连 + Localtunnel 双通道**，零门槛一键启动！
+已集成 **Cloudflare 隧道（`skyai.help`）+ Colab 原生直连双通道**，一键启动！
 
 ---
 
 ## 硬件与环境需求
-- **推荐 GPU**：Google Colab **NVIDIA A100-SXM4-80GB**（必须开启高显存模式 `--highvram`）。
+- **推荐 GPU**：Google Colab **NVIDIA A100-SXM4-80GB**（必须开启高显存模式 `--reserve-vram 4.0`）。
 - **磁盘需求**：约 65 GB 空间。
 - **支持场景**：图生视频 (FL2VA)、参考视频 (Ref2VA)、SelfLift 双采样高清视频。
 
@@ -60,7 +60,7 @@ print("✅ ComfyUI 与视频全套插件安装完成！")
 启用 60GB RAMDisk 内存盘：将约 18GB 的 32B 文本编码器转移至内存盘，物理磁盘占用降至 ~45GB（立省 18GB），且文本编码加载速度提升数十倍。包含断点续传保护与别名软链接。
 
 ```python
-import os, shutil, subprocess
+import os, shutil, subprocess, psutil
 from huggingface_hub import hf_hub_download
 
 os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
@@ -68,15 +68,17 @@ COMFY = "/content/ComfyUI"
 RAMDISK_DIR = "/mnt/ramdisk"
 SAFE_DISK_FREE_GB = 25.0
 
-# 1. 挂载 60GB 内存盘
-if not os.path.ismount(RAMDISK_DIR):
+# 1. 内存安全检测：仅高内存实例 (>60GB，如 A100) 挂载 60GB 内存盘，T4/L4 直接走本地盘防 OOM 断连
+has_high_ram = (psutil.virtual_memory().total / (1024**3)) > 60.0
+if has_high_ram and not os.path.ismount(RAMDISK_DIR):
     os.makedirs(RAMDISK_DIR, exist_ok=True)
     subprocess.run(["mount", "-t", "tmpfs", "-o", "size=60G", "tmpfs", RAMDISK_DIR], check=False)
 
 # 2. 基础目录初始化
 for folder in ("loras", "vae", "text_encoders", "diffusion_models", "latent_upscale_models"):
     os.makedirs(os.path.join(COMFY, "models", folder), exist_ok=True)
-    os.makedirs(os.path.join(RAMDISK_DIR, "models", folder), exist_ok=True)
+    if has_high_ram:
+        os.makedirs(os.path.join(RAMDISK_DIR, "models", folder), exist_ok=True)
 
 # 3. 智能双存盘下载函数
 def smart_download(repo_id: str, hf_filename: str) -> str:
@@ -84,7 +86,7 @@ def smart_download(repo_id: str, hf_filename: str) -> str:
     ram_target = os.path.join(RAMDISK_DIR, "models", hf_filename)
 
     free_disk_gb = shutil.disk_usage("/content").free / (1024**3)
-    use_ramdisk = (free_disk_gb < SAFE_DISK_FREE_GB) or ("text_encoders" in hf_filename)
+    use_ramdisk = has_high_ram and ((free_disk_gb < SAFE_DISK_FREE_GB) or ("text_encoders" in hf_filename))
 
     if use_ramdisk:
         if os.path.exists(comfy_target) and not os.path.islink(comfy_target) and os.path.getsize(comfy_target) > 10_000_000:
@@ -130,6 +132,16 @@ files = [
 for repo_id, filename in files:
     smart_download(repo_id, filename)
 
+# 4.5 下载去油 / 写实质感增强 LoRA
+lora_dir = os.path.join(COMFY, "models/loras")
+for r_id, f_name in (
+    ("fal/MiniMax-H3-Realism-People-LoRA", "h3-realism-people-t2v-i2v-r2v.safetensors"),
+    ("prithivMLmods/MiniMax-H3-Facial-Realism-CloseUp", "minimax-h3-facial-realism-closeup-cp2000.safetensors"),
+):
+    dst_l = os.path.join(lora_dir, f_name)
+    if not (os.path.exists(dst_l) and os.path.getsize(dst_l) > 10_000_000):
+        hf_hub_download(repo_id=r_id, filename=f_name, local_dir=lora_dir)
+
 # 5. 下载 3D Latent 视频放大器模型并建立软链接
 up_target = smart_download(
     "LBH-123-AI/Minimax_h3_latent_Upscaler",
@@ -160,23 +172,22 @@ hf_cache = os.path.expanduser("~/.cache/huggingface/hub")
 if os.path.exists(hf_cache):
     shutil.rmtree(hf_cache, ignore_errors=True)
 
-os.system("df -h / /mnt/ramdisk")
+os.system("df -h / /mnt/ramdisk" if has_high_ram else "df -h /")
 print("✅ MiniMax-H3 视频权重与软链接就绪！")
 ```
 
 ---
 
-## 3. 免 Cloudflare 一键启动
+## 3. 一键启动（Cloudflare 隧道 + Colab 原生直连）
 
 本启动单元格集成：
-1. **GPU 呼吸保活**：每隔 120 秒静默心跳，防止 A100 闲置被机房提前回收；
-2. **Colab 原生直连通道**：官方原生端口代理，一键点击直达经典界面；
-3. **Localtunnel 备用穿透**：全自动拉起公网隧道并获取密码 IP，免任何注册。
+1. **GPU 呼吸保活**：每隔 120 秒静默心跳，防止 A100/L4 闲置被机房提前回收；
+2. **Cloudflare 隧道访问地址**：自动连接 `skyai.help` 命名隧道（需在 Cloudflare 域名页开启 WebSockets）；
+3. **Colab 原生直连通道**：官方原生端口代理，一键点击直达经典界面。
 
 ```python
 %cd /content/ComfyUI
-import os, time, socket, subprocess, threading
-import urllib.request
+import os, time, shutil, subprocess, threading
 from google.colab.output import eval_js
 
 # ---------- 1. GPU 空闲回收防护（后台静默运行）----------
@@ -197,46 +208,47 @@ print("⚡ GPU 呼吸守护线程已开启")
 
 # ---------- 2. 清理旧进程与端口占用 ----------
 !fuser -k 8188/tcp > /dev/null 2>&1
-time.sleep(1)
+!killall cloudflared > /dev/null 2>&1
+time.sleep(2)
 
-# ---------- 3. 启动 Localtunnel 备用公网隧道 ----------
+# ---------- 3. 启动 Cloudflare 命名隧道 (skyai.help) ----------
+if not shutil.which("cloudflared"):
+    !wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -O /usr/local/bin/cloudflared
+    !chmod +x /usr/local/bin/cloudflared
+
+token = "eyJhIjoiNWVkZTQ5NWI5MGIzYzUzZDQzNzQ5M2U1YzhjOTA3MjIiLCJ0IjoiMDA0ZWQ1NDgtM2U5YS00M2YzLWE5ZjctYWMzYzEyYmEyNDMwIiwicyI6Ik1qUm1NREZoTmpndFptRTBOQzAwTm1ReExXSmpaalV0WWpSaVptUmhZMkl5WmpNNFptVmxNak16WlRVdE56VTVNaTAwTkdFMExUa3pNMlV0WldReU0ySmtNemc1WW1NMSJ9"
 subprocess.Popen(
-    ["npx", "-y", "localtunnel", "--port", "8188"],
-    stdout=open("/content/localtunnel.log", "w"),
-    stderr=subprocess.STDOUT
+    ["cloudflared", "tunnel", "--no-autoupdate", "--protocol", "http2", "run", "--token", token],
+    stdout=open("/content/cloudflared.log", "w"),
+    stderr=subprocess.STDOUT,
 )
 
-time.sleep(4)
-public_ip = "获取中"
-try:
-    public_ip = urllib.request.urlopen("https://ipv4.icanhazip.com", timeout=5).read().decode("utf8").strip()
-except Exception:
-    pass
+ok = False
+for _ in range(40):
+    time.sleep(1)
+    if os.path.exists("/content/cloudflared.log"):
+        log = open("/content/cloudflared.log").read()
+        if "Registered tunnel connection" in log:
+            ok = True
+            break
+        if "ERR" in log or "Unauthorized" in log or "Incorrect Usage" in log:
+            print(log[-800:])
+            break
 
-tunnel_url = ""
-if os.path.exists("/content/localtunnel.log"):
-    for line in open("/content/localtunnel.log"):
-        if "url is:" in line:
-            tunnel_url = line.strip().split("url is:")[-1].strip()
-
-# ---------- 4. 输出连接信息 ----------
+# ---------- 4. 打印 Cloudflare + Colab 原生双访问地址 ----------
 print("=" * 65)
+print("🌐 Cloudflare 访问地址:", "https://skyai.help/?frontend=classic" if ok else "还没连上 (隧道注册中...)")
 try:
     colab_url = eval_js("google.colab.kernel.proxyPort(8188)")
-    print("🚀【首选·原生直连】点击直接打开:")
-    print("   " + colab_url + "?frontend=classic")
-except Exception:
-    pass
-
-if tunnel_url:
-    print("\n🌐【备用·公网直连】若原生打不开可访问:")
-    print("   " + tunnel_url + "/?frontend=classic")
-    print("   * 备用地址访问密码 (Tunnel Password):", public_ip)
+    print("🚀 Colab 原生直连地址:", colab_url)
+    print("🚀 Colab 原生直连 (经典前端):", colab_url + "?frontend=classic")
+except Exception as e:
+    print("   原生直连获取失败:", e)
 print("=" * 65)
 
 # ---------- 5. 启动 ComfyUI ----------
 # 实时流式输出加载与推理日志，同时留存到 /content/comfy.log
-!python -u main.py --listen 0.0.0.0 --port 8188 --highvram --enable-cors-header 2>&1 | tee /content/comfy.log
+!python -u main.py --listen 0.0.0.0 --port 8188 --reserve-vram 4.0 --enable-cors-header 2>&1 | tee /content/comfy.log
 ```
 
 ---

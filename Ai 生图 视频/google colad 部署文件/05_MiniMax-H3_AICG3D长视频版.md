@@ -130,7 +130,7 @@ for name in os.listdir("/content"):
 ```python
 %cd /content/ComfyUI
 from google.colab.output import eval_js
-import threading, time
+import shutil, subprocess, threading, time, os
 
 # ---------- GPU 空闲回收防护（自动启动）----------
 def gpu_breathe(seconds=120):
@@ -152,15 +152,43 @@ print("GPU breathe started")
 !fuser -k 8188/tcp > /dev/null 2>&1
 !killall cloudflared > /dev/null 2>&1
 !killall ngrok > /dev/null 2>&1
+!sleep 2
 
-colab_url = eval_js("google.colab.kernel.proxyPort(8188)")
+if not shutil.which("cloudflared"):
+    !wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -O /usr/local/bin/cloudflared
+    !chmod +x /usr/local/bin/cloudflared
+
+token = "eyJhIjoiNWVkZTQ5NWI5MGIzYzUzZDQzNzQ5M2U1YzhjOTA3MjIiLCJ0IjoiMDA0ZWQ1NDgtM2U5YS00M2YzLWE5ZjctYWMzYzEyYmEyNDMwIiwicyI6Ik1qUm1NREZoTmpndFptRTBOQzAwTm1ReExXSmpaalV0WWpSaVptUmhZMkl5WmpNNFptVmxNak16WlRVdE56VTVNaTAwTkdFMExUa3pNMlV0WldReU0ySmtNemc1WW1NMSJ9"
+subprocess.Popen(
+    ["cloudflared", "tunnel", "--no-autoupdate", "--protocol", "http2", "run", "--token", token],
+    stdout=open("/content/cloudflared.log", "w"),
+    stderr=subprocess.STDOUT,
+)
+
+ok = False
+for _ in range(40):
+    time.sleep(1)
+    if os.path.exists("/content/cloudflared.log"):
+        log = open("/content/cloudflared.log").read()
+        if "Registered tunnel connection" in log:
+            ok = True
+            break
+        if "ERR" in log or "Unauthorized" in log or "Incorrect Usage" in log:
+            print(log[-800:])
+            break
+
 print("=" * 60)
-print("Colab 原生直连地址:", colab_url)
-print("Colab 原生直连(经典前端):", colab_url + "?frontend=classic")
+print("Cloudflare 访问地址:", "https://skyai.help/?frontend=classic" if ok else "还没连上 (隧道注册中...)")
+try:
+    colab_url = eval_js("google.colab.kernel.proxyPort(8188)")
+    print("Colab 原生直连地址:", colab_url)
+    print("Colab 原生直连(经典前端):", colab_url + "?frontend=classic")
+except Exception:
+    pass
 print("=" * 60)
 
 # 启动 ComfyUI 并实时输出日志（直接滚动打印在下方，同时写入 /content/comfy.log）
-!python -u main.py --listen 0.0.0.0 --port 8188 --highvram --enable-cors-header 2>&1 | tee /content/comfy.log
+!python -u main.py --listen 0.0.0.0 --port 8188 --reserve-vram 4.0 --enable-cors-header 2>&1 | tee /content/comfy.log
 ```
 
 不要执行 `killall python`。启动格占着内核时，不要在另一格下载。
@@ -188,7 +216,7 @@ print(tunnel.public_url)
 print(tunnel.public_url + "/?frontend=classic")
 
 get_ipython().system_raw(
-    "python main.py --listen 127.0.0.1 --port 8188 --highvram --enable-cors-header > /content/comfy.log 2>&1 &"
+    "python main.py --listen 127.0.0.1 --port 8188 --reserve-vram 4.0 --enable-cors-header > /content/comfy.log 2>&1 &"
 )
 ```
 

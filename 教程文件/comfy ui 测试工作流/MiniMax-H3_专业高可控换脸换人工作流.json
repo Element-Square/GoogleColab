@@ -1,0 +1,3048 @@
+{
+  "id": "minimax-h3-pro-single-faceswap-subgraph",
+  "revision": 2,
+  "last_node_id": 99,
+  "last_link_id": 5,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadImage",
+      "pos": [
+        40,
+        80
+      ],
+      "size": [
+        340,
+        340
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "title": "1. 目标人物/脸部参考图 <Picture 1>",
+      "widgets_values": [
+        "",
+        "image"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "VHS_LoadVideo",
+      "pos": [
+        40,
+        450
+      ],
+      "size": [
+        340,
+        440
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            2
+          ]
+        },
+        {
+          "name": "frame_count",
+          "type": "INT",
+          "links": null
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": null
+        },
+        {
+          "name": "video_info",
+          "type": "VHS_VIDEOINFO",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VHS_LoadVideo"
+      },
+      "title": "2. 源动作视频 <Video 1> (限124帧≈5.2s)",
+      "widgets_values": {
+        "video": "",
+        "force_rate": 24,
+        "custom_width": 0,
+        "custom_height": 0,
+        "frame_load_cap": 124,
+        "skip_first_frames": 0,
+        "select_every_nth": 1,
+        "format": "None",
+        "choose video to upload": "image"
+      }
+    },
+    {
+      "id": 3,
+      "type": "PrimitiveStringMultiline",
+      "pos": [
+        410,
+        80
+      ],
+      "size": [
+        360,
+        810
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveStringMultiline"
+      },
+      "title": "3. 换脸/换人提示词 (保留动作神态与背景)",
+      "widgets_values": [
+        "Replace the person in <Video 1> with the character in <Picture 1>. Keep the reference character's face, hair, and identity. Follow the source video's pose, gaze, expression, camera movement, and lighting. Preserve the background and scene."
+      ]
+    },
+    {
+      "id": 4,
+      "type": "a4d8e219-6c3f-4b75-9a12-8e5c3f1b2048",
+      "pos": [
+        810,
+        80
+      ],
+      "size": [
+        450,
+        810
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "低显存优化(L4/40G开)",
+          "name": "value_8",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "value_8"
+          },
+          "link": null
+        },
+        {
+          "label": "开启3D高清放大(SelfLift)",
+          "name": "value_9",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "value_9"
+          },
+          "link": null
+        },
+        {
+          "label": "生成帧数(17k+5·124≈5.2s)",
+          "name": "length",
+          "type": "INT",
+          "widget": {
+            "name": "length"
+          },
+          "link": null
+        },
+        {
+          "label": "采样步数(steps)",
+          "name": "steps",
+          "type": "INT",
+          "widget": {
+            "name": "steps"
+          },
+          "link": null
+        },
+        {
+          "label": "CFG强度(Turbo=1/满血=4~5)",
+          "name": "value_10",
+          "type": "FLOAT",
+          "widget": {
+            "name": "value_10"
+          },
+          "link": null
+        },
+        {
+          "label": "动态Shift(3稳~9动)",
+          "name": "shift_video",
+          "type": "FLOAT",
+          "widget": {
+            "name": "shift_video"
+          },
+          "link": null
+        },
+        {
+          "label": "采样器(sampler)",
+          "name": "sampler_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "sampler_name"
+          },
+          "link": null
+        },
+        {
+          "label": "调度器(scheduler)",
+          "name": "scheduler",
+          "type": "COMBO",
+          "widget": {
+            "name": "scheduler"
+          },
+          "link": null
+        },
+        {
+          "label": "降噪强度(denoise)",
+          "name": "denoise",
+          "type": "FLOAT",
+          "widget": {
+            "name": "denoise"
+          },
+          "link": null
+        },
+        {
+          "label": "随机种子(seed)",
+          "name": "noise_seed",
+          "type": "INT",
+          "widget": {
+            "name": "noise_seed"
+          },
+          "link": null
+        },
+        {
+          "label": "参考图缩放模式",
+          "name": "ref_image_size",
+          "type": "COMBO",
+          "widget": {
+            "name": "ref_image_size"
+          },
+          "link": null
+        },
+        {
+          "label": "换脸LoRA强度(0=关)",
+          "name": "strength_model",
+          "type": "FLOAT",
+          "widget": {
+            "name": "strength_model"
+          },
+          "link": null
+        },
+        {
+          "label": "去油写实强度(0=关)",
+          "name": "strength_model_1",
+          "type": "FLOAT",
+          "widget": {
+            "name": "strength_model_1"
+          },
+          "link": null
+        },
+        {
+          "label": "Turbo加速强度(0=关)",
+          "name": "strength_model_2",
+          "type": "FLOAT",
+          "widget": {
+            "name": "strength_model_2"
+          },
+          "link": null
+        },
+        {
+          "label": "主底模(UNET)",
+          "name": "unet_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "unet_name"
+          },
+          "link": null
+        },
+        {
+          "label": "底模精度(default满血/fp8_e4m3fn常驻提速)",
+          "name": "weight_dtype",
+          "type": "COMBO",
+          "widget": {
+            "name": "weight_dtype"
+          },
+          "link": null
+        },
+        {
+          "label": "文本编码器(CLIP)",
+          "name": "clip_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "clip_name"
+          },
+          "link": null
+        },
+        {
+          "label": "换脸LoRA",
+          "name": "lora_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "lora_name"
+          },
+          "link": null
+        },
+        {
+          "label": "去油写实LoRA",
+          "name": "lora_name_1",
+          "type": "COMBO",
+          "widget": {
+            "name": "lora_name_1"
+          },
+          "link": null
+        },
+        {
+          "label": "Turbo加速LoRA",
+          "name": "lora_name_2",
+          "type": "COMBO",
+          "widget": {
+            "name": "lora_name_2"
+          },
+          "link": null
+        },
+        {
+          "label": "目标人物图 <Picture 1>",
+          "name": "ref_img",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 1
+        },
+        {
+          "label": "源动作视频 <Video 1>",
+          "name": "src_vid",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 2
+        },
+        {
+          "label": "换脸提示词",
+          "name": "prompt",
+          "shape": 7,
+          "type": "STRING",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "label": "成片视频帧",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            4
+          ]
+        },
+        {
+          "label": "原生立体声音轨",
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            5
+          ]
+        }
+      ],
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.39.0",
+        "previewExposures": []
+      },
+      "title": "4. MiniMax-H3 5秒高可控换脸引擎 (A100 80G全开关·双击可展开)",
+      "widgets_values": [
+        false,
+        false,
+        124,
+        8,
+        1.0,
+        5.0,
+        "euler",
+        "normal",
+        1.0,
+        42,
+        "match",
+        1.0,
+        0.5,
+        1.0,
+        "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+        "default",
+        "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "h3_character_swap_v1.5.safetensors",
+        "h3-realism-people-t2v-i2v-r2v.safetensors",
+        "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors"
+      ],
+      "widgets_values_named": {
+        "value_8": false,
+        "value_9": false,
+        "length": 124,
+        "steps": 8,
+        "value_10": 1.0,
+        "shift_video": 5.0,
+        "sampler_name": "euler",
+        "scheduler": "normal",
+        "denoise": 1.0,
+        "noise_seed": 42,
+        "ref_image_size": "match",
+        "strength_model": 1.0,
+        "strength_model_1": 0.5,
+        "strength_model_2": 1.0,
+        "unet_name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+        "weight_dtype": "default",
+        "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "lora_name": "h3_character_swap_v1.5.safetensors",
+        "lora_name_1": "h3-realism-people-t2v-i2v-r2v.safetensors",
+        "lora_name_2": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors"
+      }
+    },
+    {
+      "id": 5,
+      "type": "VHS_VideoCombine",
+      "pos": [
+        1300,
+        80
+      ],
+      "size": [
+        420,
+        485
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 4
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 5
+        },
+        {
+          "name": "meta_batch",
+          "type": "VHS_BatchManager",
+          "link": null
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "Filenames",
+          "type": "VHS_FILENAMES",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VHS_VideoCombine"
+      },
+      "title": "5. 最终换脸成片输出 (含原生音频 MP4)",
+      "widgets_values": {
+        "frame_rate": 24,
+        "loop_count": 0,
+        "filename_prefix": "H3_FaceSwap",
+        "format": "video/h264-mp4",
+        "pix_fmt": "yuv420p",
+        "crf": 15,
+        "save_metadata": false,
+        "trim_to_audio": false,
+        "pingpong": false,
+        "save_output": true
+      }
+    },
+    {
+      "id": 99,
+      "type": "Note",
+      "pos": [
+        1300,
+        590
+      ],
+      "size": [
+        420,
+        300
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "A100 80G 极速 / 满血参数档位说明",
+      "properties": {
+        "text": ""
+      },
+      "widgets_values": [
+        "【A100 80G 参数档位速查】\n▶ 极速日常出片（推荐）：SageAttention + 底模精度 = fp8_e4m3fn + 768×1024 + euler + 6~8 步 + CFG = 1.0 + Turbo = 1.0\n   （满血 40GB 底模切 fp8_e4m3fn 后约 20GB，与 32B 编码器 26GB 同时常驻 80G 显存，全程零重载；A100 选 fp8_e4m3fn 勿选 fp8_e4m3fn_fast）\n▶ 终极满血母带（极致画质）：SageAttention + 底模精度 = default + 768×1024（或 768×1344）+ Turbo = 0 + 25 步 + CFG = 4.5\n   （定稿冲更高细节可按需打开「开启3D高清放大(SelfLift)」；A100 80G 保持「低显存优化 = false」速度最快）\n▶ 5 秒换脸说明：生成帧数须满足 17k+5（默认 124 帧≈5.17s，2s=56 帧，3s=73 帧）；视频分辨率自动对齐 32 倍数并带原生立体声音轨输出。"
+      ],
+      "color": "#232",
+      "bgcolor": "#353"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      4,
+      20,
+      "IMAGE"
+    ],
+    [
+      2,
+      2,
+      0,
+      4,
+      21,
+      "IMAGE"
+    ],
+    [
+      3,
+      3,
+      0,
+      4,
+      22,
+      "STRING"
+    ],
+    [
+      4,
+      4,
+      0,
+      5,
+      0,
+      "IMAGE"
+    ],
+    [
+      5,
+      4,
+      1,
+      5,
+      1,
+      "AUDIO"
+    ]
+  ],
+  "groups": [
+    {
+      "title": "MiniMax-H3 5秒高可控换脸换人总控台（A100 80G全开关 · 124帧对齐 · 防卡死 · 原生立体声）",
+      "bounding": [
+        10,
+        10,
+        1730,
+        905
+      ],
+      "color": "#2a6f4e"
+    }
+  ],
+  "definitions": {
+    "subgraphs": [
+      {
+        "id": "a4d8e219-6c3f-4b75-9a12-8e5c3f1b2048",
+        "version": 1,
+        "state": {
+          "lastGroupId": 3,
+          "lastNodeId": 37,
+          "lastLinkId": 70,
+          "lastRerouteId": 0
+        },
+        "revision": 0,
+        "config": {},
+        "name": "MiniMax-H3 5秒高可控换脸引擎 (A100 80G全开关)",
+        "inputNode": {
+          "id": -10,
+          "bounding": [
+            -240,
+            80,
+            170,
+            620
+          ]
+        },
+        "outputNode": {
+          "id": -20,
+          "bounding": [
+            2040,
+            320,
+            150,
+            180
+          ]
+        },
+        "inputs": [
+          {
+            "id": "fc91f99f-4170-51d0-b039-681b5c805b8a",
+            "name": "value_8",
+            "type": "BOOLEAN",
+            "linkIds": [
+              1
+            ],
+            "label": "低显存优化(L4/40G开)",
+            "pos": [
+              -80,
+              100
+            ]
+          },
+          {
+            "id": "018b37d4-297a-51d4-b5da-fcb30b75e222",
+            "name": "value_9",
+            "type": "BOOLEAN",
+            "linkIds": [
+              2
+            ],
+            "label": "开启3D高清放大(SelfLift)",
+            "pos": [
+              -80,
+              122
+            ]
+          },
+          {
+            "id": "1e68ab8f-a91b-50f3-b806-3611007df156",
+            "name": "length",
+            "type": "INT",
+            "linkIds": [
+              3
+            ],
+            "label": "生成帧数(17k+5·124≈5.2s)",
+            "pos": [
+              -80,
+              144
+            ]
+          },
+          {
+            "id": "7c9b5916-6801-577f-aa2c-e15ef2168246",
+            "name": "steps",
+            "type": "INT",
+            "linkIds": [
+              4
+            ],
+            "label": "采样步数(steps)",
+            "pos": [
+              -80,
+              166
+            ]
+          },
+          {
+            "id": "3897eedd-d0a4-511a-856a-00db5e5bf2aa",
+            "name": "value_10",
+            "type": "FLOAT",
+            "linkIds": [
+              5
+            ],
+            "label": "CFG强度(Turbo=1/满血=4~5)",
+            "pos": [
+              -80,
+              188
+            ]
+          },
+          {
+            "id": "cb2e3469-6449-50da-a194-89980f3e8104",
+            "name": "shift_video",
+            "type": "FLOAT",
+            "linkIds": [
+              6
+            ],
+            "label": "动态Shift(3稳~9动)",
+            "pos": [
+              -80,
+              210
+            ]
+          },
+          {
+            "id": "3418d0d8-e48c-592f-8282-f70c275c1e85",
+            "name": "sampler_name",
+            "type": "COMBO",
+            "linkIds": [
+              7
+            ],
+            "label": "采样器(sampler)",
+            "pos": [
+              -80,
+              232
+            ]
+          },
+          {
+            "id": "c71b051c-b324-5841-b3b5-08f9f7ab8e21",
+            "name": "scheduler",
+            "type": "COMBO",
+            "linkIds": [
+              8
+            ],
+            "label": "调度器(scheduler)",
+            "pos": [
+              -80,
+              254
+            ]
+          },
+          {
+            "id": "c4510d46-e2dd-59ce-87ae-65285276cb72",
+            "name": "denoise",
+            "type": "FLOAT",
+            "linkIds": [
+              9
+            ],
+            "label": "降噪强度(denoise)",
+            "pos": [
+              -80,
+              276
+            ]
+          },
+          {
+            "id": "e4bb4cc8-5650-5808-858f-35befc7842e8",
+            "name": "noise_seed",
+            "type": "INT",
+            "linkIds": [
+              10,
+              11
+            ],
+            "label": "随机种子(seed)",
+            "pos": [
+              -80,
+              298
+            ]
+          },
+          {
+            "id": "7d186335-7aa2-58ea-8b73-d6bd68026517",
+            "name": "ref_image_size",
+            "type": "COMBO",
+            "linkIds": [
+              12
+            ],
+            "label": "参考图缩放模式",
+            "pos": [
+              -80,
+              320
+            ]
+          },
+          {
+            "id": "b68bf4dd-b88b-565e-ac7a-66c986236521",
+            "name": "strength_model",
+            "type": "FLOAT",
+            "linkIds": [
+              13
+            ],
+            "label": "换脸LoRA强度(0=关)",
+            "pos": [
+              -80,
+              342
+            ]
+          },
+          {
+            "id": "4f93a0b7-e0f0-58cd-9a22-d362dc11aaab",
+            "name": "strength_model_1",
+            "type": "FLOAT",
+            "linkIds": [
+              14
+            ],
+            "label": "去油写实强度(0=关)",
+            "pos": [
+              -80,
+              364
+            ]
+          },
+          {
+            "id": "1baf42ee-e58a-523f-94b7-c935eeb05f19",
+            "name": "strength_model_2",
+            "type": "FLOAT",
+            "linkIds": [
+              15
+            ],
+            "label": "Turbo加速强度(0=关)",
+            "pos": [
+              -80,
+              386
+            ]
+          },
+          {
+            "id": "5cdee20c-b5c9-5179-9c0a-3ea464850a4d",
+            "name": "unet_name",
+            "type": "COMBO",
+            "linkIds": [
+              16
+            ],
+            "label": "主底模(UNET)",
+            "pos": [
+              -80,
+              408
+            ]
+          },
+          {
+            "id": "7b14229c-4ed3-5e81-9439-a64d296f3dcc",
+            "name": "weight_dtype",
+            "type": "COMBO",
+            "linkIds": [
+              17
+            ],
+            "label": "底模精度(default满血/fp8_e4m3fn常驻提速)",
+            "pos": [
+              -80,
+              430
+            ]
+          },
+          {
+            "id": "6897f2cc-e82d-5868-9336-ab2895690101",
+            "name": "clip_name",
+            "type": "COMBO",
+            "linkIds": [
+              18
+            ],
+            "label": "文本编码器(CLIP)",
+            "pos": [
+              -80,
+              452
+            ]
+          },
+          {
+            "id": "ac3d5510-02fc-5600-bccf-2b5047938aca",
+            "name": "lora_name",
+            "type": "COMBO",
+            "linkIds": [
+              19
+            ],
+            "label": "换脸LoRA",
+            "pos": [
+              -80,
+              474
+            ]
+          },
+          {
+            "id": "b83db2fa-f603-520f-9aac-3fc5468897c7",
+            "name": "lora_name_1",
+            "type": "COMBO",
+            "linkIds": [
+              20
+            ],
+            "label": "去油写实LoRA",
+            "pos": [
+              -80,
+              496
+            ]
+          },
+          {
+            "id": "51f0fcd8-6559-5412-9018-79d47ad4c2eb",
+            "name": "lora_name_2",
+            "type": "COMBO",
+            "linkIds": [
+              21
+            ],
+            "label": "Turbo加速LoRA",
+            "pos": [
+              -80,
+              518
+            ]
+          },
+          {
+            "id": "a046247c-978e-5cd2-8b24-31e5fa2d642b",
+            "name": "ref_img",
+            "type": "IMAGE",
+            "linkIds": [
+              22
+            ],
+            "label": "目标人物图 <Picture 1>",
+            "pos": [
+              -80,
+              540
+            ]
+          },
+          {
+            "id": "50836887-89ff-5c81-a4d5-79a435636967",
+            "name": "src_vid",
+            "type": "IMAGE",
+            "linkIds": [
+              23
+            ],
+            "label": "源动作视频 <Video 1>",
+            "pos": [
+              -80,
+              562
+            ]
+          },
+          {
+            "id": "da4d4bf7-118f-52d7-afa4-cac988280ac2",
+            "name": "prompt",
+            "type": "STRING",
+            "linkIds": [
+              24
+            ],
+            "label": "换脸提示词",
+            "pos": [
+              -80,
+              584
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "id": "d8382b0e-9eee-578d-837e-0b2c77281c8a",
+            "name": "IMAGE",
+            "type": "IMAGE",
+            "linkIds": [
+              69
+            ],
+            "label": "成片视频帧",
+            "pos": [
+              2060,
+              355
+            ]
+          },
+          {
+            "id": "a14450f6-ea99-547c-b32f-9691cd03d027",
+            "name": "AUDIO",
+            "type": "AUDIO",
+            "linkIds": [
+              70
+            ],
+            "label": "原生立体声音轨",
+            "pos": [
+              2060,
+              435
+            ]
+          }
+        ],
+        "widgets": [],
+        "nodes": [
+          {
+            "id": 1,
+            "type": "PrimitiveBoolean",
+            "pos": [
+              60,
+              80
+            ],
+            "size": [
+              220,
+              56
+            ],
+            "flags": {},
+            "order": 0,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "value",
+                "type": "BOOLEAN",
+                "widget": {
+                  "name": "value"
+                },
+                "link": 1
+              }
+            ],
+            "outputs": [
+              {
+                "name": "BOOLEAN",
+                "type": "BOOLEAN",
+                "links": [
+                  33
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "PrimitiveBoolean"
+            },
+            "title": "低显存优化(L4/40G开)",
+            "widgets_values": [
+              false
+            ]
+          },
+          {
+            "id": 2,
+            "type": "PrimitiveBoolean",
+            "pos": [
+              60,
+              160
+            ],
+            "size": [
+              220,
+              56
+            ],
+            "flags": {},
+            "order": 1,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "value",
+                "type": "BOOLEAN",
+                "widget": {
+                  "name": "value"
+                },
+                "link": 2
+              }
+            ],
+            "outputs": [
+              {
+                "name": "BOOLEAN",
+                "type": "BOOLEAN",
+                "links": [
+                  64
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "PrimitiveBoolean"
+            },
+            "title": "开启3D高清放大(SelfLift)",
+            "widgets_values": [
+              false
+            ]
+          },
+          {
+            "id": 3,
+            "type": "PrimitiveFloat",
+            "pos": [
+              60,
+              240
+            ],
+            "size": [
+              220,
+              56
+            ],
+            "flags": {},
+            "order": 2,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "value",
+                "type": "FLOAT",
+                "widget": {
+                  "name": "value"
+                },
+                "link": 5
+              }
+            ],
+            "outputs": [
+              {
+                "name": "FLOAT",
+                "type": "FLOAT",
+                "links": [
+                  47,
+                  61
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "PrimitiveFloat"
+            },
+            "title": "CFG强度",
+            "widgets_values": [
+              1.0
+            ]
+          },
+          {
+            "id": 4,
+            "type": "RandomNoise",
+            "pos": [
+              60,
+              320
+            ],
+            "size": [
+              220,
+              78
+            ],
+            "flags": {},
+            "order": 3,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "noise_seed",
+                "type": "INT",
+                "widget": {
+                  "name": "noise_seed"
+                },
+                "link": 10
+              }
+            ],
+            "outputs": [
+              {
+                "name": "NOISE",
+                "type": "NOISE",
+                "links": [
+                  48
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "RandomNoise"
+            },
+            "title": "随机种子",
+            "widgets_values": [
+              42,
+              "fixed"
+            ]
+          },
+          {
+            "id": 5,
+            "type": "PrimitiveInt",
+            "pos": [
+              60,
+              420
+            ],
+            "size": [
+              220,
+              78
+            ],
+            "flags": {},
+            "order": 4,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "value",
+                "type": "INT",
+                "widget": {
+                  "name": "value"
+                },
+                "link": 11
+              }
+            ],
+            "outputs": [
+              {
+                "name": "INT",
+                "type": "INT",
+                "links": [
+                  60
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "PrimitiveInt"
+            },
+            "title": "SelfLift种子同步",
+            "widgets_values": [
+              42,
+              "fixed"
+            ]
+          },
+          {
+            "id": 6,
+            "type": "PrimitiveInt",
+            "pos": [
+              60,
+              520
+            ],
+            "size": [
+              220,
+              78
+            ],
+            "flags": {},
+            "order": 5,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "value",
+                "type": "INT",
+                "widget": {
+                  "name": "value"
+                },
+                "link": 3
+              }
+            ],
+            "outputs": [
+              {
+                "name": "INT",
+                "type": "INT",
+                "links": [
+                  41
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "PrimitiveInt"
+            },
+            "title": "生成帧数(17k+5)",
+            "widgets_values": [
+              124,
+              "fixed"
+            ]
+          },
+          {
+            "id": 10,
+            "type": "UNETLoader",
+            "pos": [
+              340,
+              80
+            ],
+            "size": [
+              420,
+              82
+            ],
+            "flags": {},
+            "order": 6,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "unet_name",
+                "type": "COMBO",
+                "widget": {
+                  "name": "unet_name"
+                },
+                "link": 16
+              },
+              {
+                "name": "weight_dtype",
+                "type": "COMBO",
+                "widget": {
+                  "name": "weight_dtype"
+                },
+                "link": 17
+              }
+            ],
+            "outputs": [
+              {
+                "name": "MODEL",
+                "type": "MODEL",
+                "links": [
+                  25
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "UNETLoader"
+            },
+            "title": "Ref2VA 主底模",
+            "widgets_values": [
+              "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+              "default"
+            ]
+          },
+          {
+            "id": 11,
+            "type": "LoraLoaderModelOnly",
+            "pos": [
+              340,
+              185
+            ],
+            "size": [
+              420,
+              82
+            ],
+            "flags": {},
+            "order": 7,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "model",
+                "type": "MODEL",
+                "link": 25
+              },
+              {
+                "name": "lora_name",
+                "type": "COMBO",
+                "widget": {
+                  "name": "lora_name"
+                },
+                "link": 21
+              },
+              {
+                "name": "strength_model",
+                "type": "FLOAT",
+                "widget": {
+                  "name": "strength_model"
+                },
+                "link": 15
+              }
+            ],
+            "outputs": [
+              {
+                "name": "MODEL",
+                "type": "MODEL",
+                "links": [
+                  26
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "LoraLoaderModelOnly"
+            },
+            "title": "Turbo 8步加速 LoRA",
+            "widgets_values": [
+              "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+              1.0
+            ]
+          },
+          {
+            "id": 12,
+            "type": "LoraLoaderModelOnly",
+            "pos": [
+              340,
+              290
+            ],
+            "size": [
+              420,
+              82
+            ],
+            "flags": {},
+            "order": 8,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "model",
+                "type": "MODEL",
+                "link": 26
+              },
+              {
+                "name": "lora_name",
+                "type": "COMBO",
+                "widget": {
+                  "name": "lora_name"
+                },
+                "link": 19
+              },
+              {
+                "name": "strength_model",
+                "type": "FLOAT",
+                "widget": {
+                  "name": "strength_model"
+                },
+                "link": 13
+              }
+            ],
+            "outputs": [
+              {
+                "name": "MODEL",
+                "type": "MODEL",
+                "links": [
+                  27
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "LoraLoaderModelOnly"
+            },
+            "title": "换脸/换人 LoRA",
+            "widgets_values": [
+              "h3_character_swap_v1.5.safetensors",
+              1.0
+            ]
+          },
+          {
+            "id": 13,
+            "type": "LoraLoaderModelOnly",
+            "pos": [
+              340,
+              395
+            ],
+            "size": [
+              420,
+              82
+            ],
+            "flags": {},
+            "order": 9,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "model",
+                "type": "MODEL",
+                "link": 27
+              },
+              {
+                "name": "lora_name",
+                "type": "COMBO",
+                "widget": {
+                  "name": "lora_name"
+                },
+                "link": 20
+              },
+              {
+                "name": "strength_model",
+                "type": "FLOAT",
+                "widget": {
+                  "name": "strength_model"
+                },
+                "link": 14
+              }
+            ],
+            "outputs": [
+              {
+                "name": "MODEL",
+                "type": "MODEL",
+                "links": [
+                  28
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "LoraLoaderModelOnly"
+            },
+            "title": "去油/写实 LoRA",
+            "widgets_values": [
+              "h3-realism-people-t2v-i2v-r2v.safetensors",
+              0.5
+            ]
+          },
+          {
+            "id": 14,
+            "type": "MiniMaxH3SigmaShift",
+            "pos": [
+              340,
+              500
+            ],
+            "size": [
+              420,
+              82
+            ],
+            "flags": {},
+            "order": 10,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "model",
+                "type": "MODEL",
+                "link": 28
+              },
+              {
+                "name": "shift_video",
+                "type": "FLOAT",
+                "widget": {
+                  "name": "shift_video"
+                },
+                "link": 6
+              },
+              {
+                "name": "shift_audio",
+                "type": "FLOAT",
+                "widget": {
+                  "name": "shift_audio"
+                },
+                "link": null
+              }
+            ],
+            "outputs": [
+              {
+                "name": "MODEL",
+                "type": "MODEL",
+                "links": [
+                  29,
+                  32
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "MiniMaxH3SigmaShift"
+            },
+            "title": "Sigma Shift (低稳高动)",
+            "widgets_values": [
+              5.0,
+              3.0
+            ]
+          },
+          {
+            "id": 15,
+            "type": "MiniMaxLowVRAMAttention",
+            "pos": [
+              340,
+              605
+            ],
+            "size": [
+              200,
+              62
+            ],
+            "flags": {},
+            "order": 11,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "model",
+                "type": "MODEL",
+                "link": 29
+              }
+            ],
+            "outputs": [
+              {
+                "name": "model",
+                "type": "MODEL",
+                "links": [
+                  30
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "MiniMaxLowVRAMAttention"
+            },
+            "title": "低显存注意力",
+            "widgets_values": [
+              4
+            ]
+          },
+          {
+            "id": 16,
+            "type": "MiniMaxChunkFeedForward",
+            "pos": [
+              560,
+              605
+            ],
+            "size": [
+              200,
+              82
+            ],
+            "flags": {},
+            "order": 12,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "model",
+                "type": "MODEL",
+                "link": 30
+              }
+            ],
+            "outputs": [
+              {
+                "name": "model",
+                "type": "MODEL",
+                "links": [
+                  31
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "MiniMaxChunkFeedForward"
+            },
+            "title": "分块前馈",
+            "widgets_values": [
+              4,
+              4096
+            ]
+          },
+          {
+            "id": 17,
+            "type": "easy ifElse",
+            "pos": [
+              340,
+              710
+            ],
+            "size": [
+              420,
+              96
+            ],
+            "flags": {},
+            "order": 13,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "on_true",
+                "type": "*",
+                "link": 31
+              },
+              {
+                "name": "on_false",
+                "type": "*",
+                "link": 32
+              },
+              {
+                "name": "boolean",
+                "type": "BOOLEAN",
+                "widget": {
+                  "name": "boolean"
+                },
+                "link": 33
+              }
+            ],
+            "outputs": [
+              {
+                "name": "*",
+                "type": "*",
+                "links": [
+                  43,
+                  44,
+                  53
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "easy ifElse"
+            },
+            "title": "低显存优化开关",
+            "widgets_values": [
+              false
+            ]
+          },
+          {
+            "id": 18,
+            "type": "CLIPLoader",
+            "pos": [
+              340,
+              830
+            ],
+            "size": [
+              420,
+              106
+            ],
+            "flags": {},
+            "order": 14,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "clip_name",
+                "type": "COMBO",
+                "widget": {
+                  "name": "clip_name"
+                },
+                "link": 18
+              }
+            ],
+            "outputs": [
+              {
+                "name": "CLIP",
+                "type": "CLIP",
+                "links": [
+                  36
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "CLIPLoader"
+            },
+            "title": "32B 文本/视觉编码器",
+            "widgets_values": [
+              "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+              "minimax",
+              "default"
+            ]
+          },
+          {
+            "id": 19,
+            "type": "VAELoader",
+            "pos": [
+              340,
+              960
+            ],
+            "size": [
+              420,
+              58
+            ],
+            "flags": {},
+            "order": 15,
+            "mode": 0,
+            "inputs": [],
+            "outputs": [
+              {
+                "name": "VAE",
+                "type": "VAE",
+                "links": [
+                  37,
+                  56,
+                  66
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "VAELoader"
+            },
+            "title": "Video VAE",
+            "widgets_values": [
+              "minimax_h3_video_vae_fp16.safetensors"
+            ]
+          },
+          {
+            "id": 20,
+            "type": "VAELoader",
+            "pos": [
+              340,
+              1040
+            ],
+            "size": [
+              420,
+              58
+            ],
+            "flags": {},
+            "order": 16,
+            "mode": 0,
+            "inputs": [],
+            "outputs": [
+              {
+                "name": "VAE",
+                "type": "VAE",
+                "links": [
+                  38,
+                  68
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "VAELoader"
+            },
+            "title": "Audio VAE",
+            "widgets_values": [
+              "minimax_h3_audio_vae_fp32.safetensors"
+            ]
+          },
+          {
+            "id": 21,
+            "type": "ResizeImageMaskNode",
+            "pos": [
+              820,
+              80
+            ],
+            "size": [
+              320,
+              106
+            ],
+            "flags": {},
+            "order": 17,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "input",
+                "type": "IMAGE,MASK",
+                "link": 23
+              }
+            ],
+            "outputs": [
+              {
+                "name": "resized",
+                "type": "IMAGE,MASK",
+                "links": [
+                  34,
+                  35
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "ResizeImageMaskNode"
+            },
+            "title": "源视频自动对齐32倍数",
+            "widgets_values": [
+              "scale to multiple",
+              32,
+              "area"
+            ]
+          },
+          {
+            "id": 22,
+            "type": "GetImageSize",
+            "pos": [
+              820,
+              210
+            ],
+            "size": [
+              320,
+              82
+            ],
+            "flags": {},
+            "order": 18,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "image",
+                "type": "IMAGE",
+                "link": 34
+              }
+            ],
+            "outputs": [
+              {
+                "name": "width",
+                "type": "INT",
+                "links": [
+                  39
+                ]
+              },
+              {
+                "name": "height",
+                "type": "INT",
+                "links": [
+                  40
+                ]
+              },
+              {
+                "name": "batch_size",
+                "type": "INT",
+                "links": null
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "GetImageSize"
+            },
+            "title": "自动读取对齐后宽高"
+          },
+          {
+            "id": 23,
+            "type": "MiniMaxH3ReferenceToVideo",
+            "pos": [
+              820,
+              315
+            ],
+            "size": [
+              420,
+              480
+            ],
+            "flags": {},
+            "order": 19,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "clip",
+                "type": "CLIP",
+                "link": 36
+              },
+              {
+                "name": "video_vae",
+                "type": "VAE",
+                "link": 37
+              },
+              {
+                "name": "audio_vae",
+                "type": "VAE",
+                "link": 38
+              },
+              {
+                "name": "ref_image_1",
+                "type": "IMAGE",
+                "shape": 7,
+                "link": 22
+              },
+              {
+                "name": "ref_image_2",
+                "type": "IMAGE",
+                "shape": 7,
+                "link": null
+              },
+              {
+                "name": "ref_image_3",
+                "type": "IMAGE",
+                "shape": 7,
+                "link": null
+              },
+              {
+                "name": "ref_image_4",
+                "type": "IMAGE",
+                "shape": 7,
+                "link": null
+              },
+              {
+                "name": "ref_video_1",
+                "type": "IMAGE",
+                "shape": 7,
+                "link": 35
+              },
+              {
+                "name": "ref_video_2",
+                "type": "IMAGE",
+                "shape": 7,
+                "link": null
+              },
+              {
+                "name": "ref_video_3",
+                "type": "IMAGE",
+                "shape": 7,
+                "link": null
+              },
+              {
+                "name": "ref_video_1_audio",
+                "type": "AUDIO",
+                "shape": 7,
+                "link": null
+              },
+              {
+                "name": "ref_video_2_audio",
+                "type": "AUDIO",
+                "shape": 7,
+                "link": null
+              },
+              {
+                "name": "ref_video_3_audio",
+                "type": "AUDIO",
+                "shape": 7,
+                "link": null
+              },
+              {
+                "name": "first_frame",
+                "type": "IMAGE",
+                "shape": 7,
+                "link": null
+              },
+              {
+                "name": "last_frame",
+                "type": "IMAGE",
+                "shape": 7,
+                "link": null
+              },
+              {
+                "name": "prompt",
+                "type": "STRING",
+                "widget": {
+                  "name": "prompt"
+                },
+                "link": 24
+              },
+              {
+                "name": "width",
+                "type": "INT",
+                "widget": {
+                  "name": "width"
+                },
+                "link": 39
+              },
+              {
+                "name": "height",
+                "type": "INT",
+                "widget": {
+                  "name": "height"
+                },
+                "link": 40
+              },
+              {
+                "name": "length",
+                "type": "INT",
+                "widget": {
+                  "name": "length"
+                },
+                "link": 41
+              },
+              {
+                "name": "ref_image_size",
+                "type": "COMBO",
+                "widget": {
+                  "name": "ref_image_size"
+                },
+                "link": 12
+              }
+            ],
+            "outputs": [
+              {
+                "name": "positive",
+                "type": "CONDITIONING",
+                "links": [
+                  42,
+                  45,
+                  54
+                ]
+              },
+              {
+                "name": "LATENT",
+                "type": "LATENT",
+                "links": [
+                  52,
+                  57
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "MiniMaxH3ReferenceToVideo"
+            },
+            "title": "Ref2VA 高可控换脸条件编码",
+            "widgets_values": [
+              "",
+              768,
+              1024,
+              124,
+              "match"
+            ]
+          },
+          {
+            "id": 24,
+            "type": "ConditioningZeroOut",
+            "pos": [
+              820,
+              820
+            ],
+            "size": [
+              420,
+              46
+            ],
+            "flags": {},
+            "order": 20,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "conditioning",
+                "type": "CONDITIONING",
+                "link": 42
+              }
+            ],
+            "outputs": [
+              {
+                "name": "CONDITIONING",
+                "type": "CONDITIONING",
+                "links": [
+                  46,
+                  55
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "ConditioningZeroOut"
+            },
+            "title": "零条件 (CFG 负向)"
+          },
+          {
+            "id": 30,
+            "type": "KSamplerSelect",
+            "pos": [
+              1300,
+              80
+            ],
+            "size": [
+              340,
+              58
+            ],
+            "flags": {},
+            "order": 21,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "sampler_name",
+                "type": "COMBO",
+                "widget": {
+                  "name": "sampler_name"
+                },
+                "link": 7
+              }
+            ],
+            "outputs": [
+              {
+                "name": "SAMPLER",
+                "type": "SAMPLER",
+                "links": [
+                  50,
+                  58
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "KSamplerSelect"
+            },
+            "title": "采样器 (euler)",
+            "widgets_values": [
+              "euler"
+            ]
+          },
+          {
+            "id": 31,
+            "type": "BasicScheduler",
+            "pos": [
+              1300,
+              165
+            ],
+            "size": [
+              340,
+              106
+            ],
+            "flags": {},
+            "order": 22,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "model",
+                "type": "MODEL",
+                "link": 43
+              },
+              {
+                "name": "scheduler",
+                "type": "COMBO",
+                "widget": {
+                  "name": "scheduler"
+                },
+                "link": 8
+              },
+              {
+                "name": "steps",
+                "type": "INT",
+                "widget": {
+                  "name": "steps"
+                },
+                "link": 4
+              },
+              {
+                "name": "denoise",
+                "type": "FLOAT",
+                "widget": {
+                  "name": "denoise"
+                },
+                "link": 9
+              }
+            ],
+            "outputs": [
+              {
+                "name": "SIGMAS",
+                "type": "SIGMAS",
+                "links": [
+                  51,
+                  59
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "BasicScheduler"
+            },
+            "title": "调度器 (normal 8步)",
+            "widgets_values": [
+              "normal",
+              8,
+              1.0
+            ]
+          },
+          {
+            "id": 32,
+            "type": "CFGGuider",
+            "pos": [
+              1300,
+              295
+            ],
+            "size": [
+              340,
+              82
+            ],
+            "flags": {},
+            "order": 23,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "model",
+                "type": "MODEL",
+                "link": 44
+              },
+              {
+                "name": "positive",
+                "type": "CONDITIONING",
+                "link": 45
+              },
+              {
+                "name": "negative",
+                "type": "CONDITIONING",
+                "link": 46
+              },
+              {
+                "name": "cfg",
+                "type": "FLOAT",
+                "widget": {
+                  "name": "cfg"
+                },
+                "link": 47
+              }
+            ],
+            "outputs": [
+              {
+                "name": "GUIDER",
+                "type": "GUIDER",
+                "links": [
+                  49
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "CFGGuider"
+            },
+            "title": "CFG 引导器",
+            "widgets_values": [
+              1.0
+            ]
+          },
+          {
+            "id": 33,
+            "type": "SamplerCustomAdvanced",
+            "pos": [
+              1300,
+              405
+            ],
+            "size": [
+              340,
+              106
+            ],
+            "flags": {},
+            "order": 24,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "noise",
+                "type": "NOISE",
+                "link": 48
+              },
+              {
+                "name": "guider",
+                "type": "GUIDER",
+                "link": 49
+              },
+              {
+                "name": "sampler",
+                "type": "SAMPLER",
+                "link": 50
+              },
+              {
+                "name": "sigmas",
+                "type": "SIGMAS",
+                "link": 51
+              },
+              {
+                "name": "latent_image",
+                "type": "LATENT",
+                "link": 52
+              }
+            ],
+            "outputs": [
+              {
+                "name": "output",
+                "type": "LATENT",
+                "links": [
+                  63
+                ]
+              },
+              {
+                "name": "denoised_output",
+                "type": "LATENT",
+                "links": null
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "SamplerCustomAdvanced"
+            },
+            "title": "标准采样执行"
+          },
+          {
+            "id": 34,
+            "type": "SelfLiftH3Sampler",
+            "pos": [
+              1300,
+              535
+            ],
+            "size": [
+              340,
+              340
+            ],
+            "flags": {},
+            "order": 25,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "model",
+                "type": "MODEL",
+                "link": 53
+              },
+              {
+                "name": "positive",
+                "type": "CONDITIONING",
+                "link": 54
+              },
+              {
+                "name": "negative",
+                "type": "CONDITIONING",
+                "link": 55
+              },
+              {
+                "name": "vae",
+                "type": "VAE",
+                "link": 56
+              },
+              {
+                "name": "latent_image",
+                "type": "LATENT",
+                "link": 57
+              },
+              {
+                "name": "sampler",
+                "type": "SAMPLER",
+                "link": 58
+              },
+              {
+                "name": "sigmas",
+                "type": "SIGMAS",
+                "link": 59
+              },
+              {
+                "name": "model_hires",
+                "type": "MODEL",
+                "link": null
+              },
+              {
+                "name": "seed",
+                "type": "INT",
+                "widget": {
+                  "name": "seed"
+                },
+                "link": 60
+              },
+              {
+                "name": "cfg",
+                "type": "FLOAT",
+                "widget": {
+                  "name": "cfg"
+                },
+                "link": 61
+              }
+            ],
+            "outputs": [
+              {
+                "name": "LATENT",
+                "type": "LATENT",
+                "links": [
+                  62
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "SelfLiftH3Sampler"
+            },
+            "title": "SelfLift 3D高清放大采样",
+            "widgets_values": [
+              42,
+              "fixed",
+              1.0,
+              3,
+              0.5,
+              0,
+              0.5,
+              1,
+              "minimax_h3_latent_upscaler_3d_bf16.safetensors",
+              false,
+              true
+            ]
+          },
+          {
+            "id": 35,
+            "type": "easy ifElse",
+            "pos": [
+              1690,
+              220
+            ],
+            "size": [
+              300,
+              96
+            ],
+            "flags": {},
+            "order": 26,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "on_true",
+                "type": "*",
+                "link": 62
+              },
+              {
+                "name": "on_false",
+                "type": "*",
+                "link": 63
+              },
+              {
+                "name": "boolean",
+                "type": "BOOLEAN",
+                "widget": {
+                  "name": "boolean"
+                },
+                "link": 64
+              }
+            ],
+            "outputs": [
+              {
+                "name": "*",
+                "type": "*",
+                "links": [
+                  65,
+                  67
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "easy ifElse"
+            },
+            "title": "选择: 标准 / SelfLift放大",
+            "widgets_values": [
+              false
+            ]
+          },
+          {
+            "id": 36,
+            "type": "VAEDecode",
+            "pos": [
+              1690,
+              355
+            ],
+            "size": [
+              300,
+              46
+            ],
+            "flags": {},
+            "order": 27,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "samples",
+                "type": "LATENT",
+                "link": 65
+              },
+              {
+                "name": "vae",
+                "type": "VAE",
+                "link": 66
+              }
+            ],
+            "outputs": [
+              {
+                "name": "IMAGE",
+                "type": "IMAGE",
+                "links": [
+                  69
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "VAEDecode"
+            },
+            "title": "视频解码"
+          },
+          {
+            "id": 37,
+            "type": "VAEDecodeAudio",
+            "pos": [
+              1690,
+              435
+            ],
+            "size": [
+              300,
+              46
+            ],
+            "flags": {},
+            "order": 28,
+            "mode": 0,
+            "inputs": [
+              {
+                "name": "samples",
+                "type": "LATENT",
+                "link": 67
+              },
+              {
+                "name": "vae",
+                "type": "VAE",
+                "link": 68
+              }
+            ],
+            "outputs": [
+              {
+                "name": "AUDIO",
+                "type": "AUDIO",
+                "links": [
+                  70
+                ]
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "VAEDecodeAudio"
+            },
+            "title": "原生立体声音频解码"
+          }
+        ],
+        "groups": [
+          {
+            "title": "01 模型 · LoRA · SigmaShift · 低显存 · 共享参数",
+            "bounding": [
+              30,
+              20,
+              760,
+              1100
+            ],
+            "color": "#3f789e"
+          },
+          {
+            "title": "02 32倍对齐 · Ref2VA 换脸条件编码",
+            "bounding": [
+              800,
+              20,
+              460,
+              880
+            ],
+            "color": "#8A8"
+          },
+          {
+            "title": "03 标准 / SelfLift 3D放大采样 · 音画解码",
+            "bounding": [
+              1280,
+              20,
+              730,
+              880
+            ],
+            "color": "#b58b2a"
+          }
+        ],
+        "links": [
+          {
+            "id": 1,
+            "origin_id": -10,
+            "origin_slot": 0,
+            "target_id": 1,
+            "target_slot": 0,
+            "type": "BOOLEAN"
+          },
+          {
+            "id": 2,
+            "origin_id": -10,
+            "origin_slot": 1,
+            "target_id": 2,
+            "target_slot": 0,
+            "type": "BOOLEAN"
+          },
+          {
+            "id": 3,
+            "origin_id": -10,
+            "origin_slot": 2,
+            "target_id": 6,
+            "target_slot": 0,
+            "type": "INT"
+          },
+          {
+            "id": 4,
+            "origin_id": -10,
+            "origin_slot": 3,
+            "target_id": 31,
+            "target_slot": 2,
+            "type": "INT"
+          },
+          {
+            "id": 5,
+            "origin_id": -10,
+            "origin_slot": 4,
+            "target_id": 3,
+            "target_slot": 0,
+            "type": "FLOAT"
+          },
+          {
+            "id": 6,
+            "origin_id": -10,
+            "origin_slot": 5,
+            "target_id": 14,
+            "target_slot": 1,
+            "type": "FLOAT"
+          },
+          {
+            "id": 7,
+            "origin_id": -10,
+            "origin_slot": 6,
+            "target_id": 30,
+            "target_slot": 0,
+            "type": "COMBO"
+          },
+          {
+            "id": 8,
+            "origin_id": -10,
+            "origin_slot": 7,
+            "target_id": 31,
+            "target_slot": 1,
+            "type": "COMBO"
+          },
+          {
+            "id": 9,
+            "origin_id": -10,
+            "origin_slot": 8,
+            "target_id": 31,
+            "target_slot": 3,
+            "type": "FLOAT"
+          },
+          {
+            "id": 10,
+            "origin_id": -10,
+            "origin_slot": 9,
+            "target_id": 4,
+            "target_slot": 0,
+            "type": "INT"
+          },
+          {
+            "id": 11,
+            "origin_id": -10,
+            "origin_slot": 9,
+            "target_id": 5,
+            "target_slot": 0,
+            "type": "INT"
+          },
+          {
+            "id": 12,
+            "origin_id": -10,
+            "origin_slot": 10,
+            "target_id": 23,
+            "target_slot": 19,
+            "type": "COMBO"
+          },
+          {
+            "id": 13,
+            "origin_id": -10,
+            "origin_slot": 11,
+            "target_id": 12,
+            "target_slot": 2,
+            "type": "FLOAT"
+          },
+          {
+            "id": 14,
+            "origin_id": -10,
+            "origin_slot": 12,
+            "target_id": 13,
+            "target_slot": 2,
+            "type": "FLOAT"
+          },
+          {
+            "id": 15,
+            "origin_id": -10,
+            "origin_slot": 13,
+            "target_id": 11,
+            "target_slot": 2,
+            "type": "FLOAT"
+          },
+          {
+            "id": 16,
+            "origin_id": -10,
+            "origin_slot": 14,
+            "target_id": 10,
+            "target_slot": 0,
+            "type": "COMBO"
+          },
+          {
+            "id": 17,
+            "origin_id": -10,
+            "origin_slot": 15,
+            "target_id": 10,
+            "target_slot": 1,
+            "type": "COMBO"
+          },
+          {
+            "id": 18,
+            "origin_id": -10,
+            "origin_slot": 16,
+            "target_id": 18,
+            "target_slot": 0,
+            "type": "COMBO"
+          },
+          {
+            "id": 19,
+            "origin_id": -10,
+            "origin_slot": 17,
+            "target_id": 12,
+            "target_slot": 1,
+            "type": "COMBO"
+          },
+          {
+            "id": 20,
+            "origin_id": -10,
+            "origin_slot": 18,
+            "target_id": 13,
+            "target_slot": 1,
+            "type": "COMBO"
+          },
+          {
+            "id": 21,
+            "origin_id": -10,
+            "origin_slot": 19,
+            "target_id": 11,
+            "target_slot": 1,
+            "type": "COMBO"
+          },
+          {
+            "id": 22,
+            "origin_id": -10,
+            "origin_slot": 20,
+            "target_id": 23,
+            "target_slot": 3,
+            "type": "IMAGE"
+          },
+          {
+            "id": 23,
+            "origin_id": -10,
+            "origin_slot": 21,
+            "target_id": 21,
+            "target_slot": 0,
+            "type": "IMAGE,MASK"
+          },
+          {
+            "id": 24,
+            "origin_id": -10,
+            "origin_slot": 22,
+            "target_id": 23,
+            "target_slot": 15,
+            "type": "STRING"
+          },
+          {
+            "id": 25,
+            "origin_id": 10,
+            "origin_slot": 0,
+            "target_id": 11,
+            "target_slot": 0,
+            "type": "MODEL"
+          },
+          {
+            "id": 26,
+            "origin_id": 11,
+            "origin_slot": 0,
+            "target_id": 12,
+            "target_slot": 0,
+            "type": "MODEL"
+          },
+          {
+            "id": 27,
+            "origin_id": 12,
+            "origin_slot": 0,
+            "target_id": 13,
+            "target_slot": 0,
+            "type": "MODEL"
+          },
+          {
+            "id": 28,
+            "origin_id": 13,
+            "origin_slot": 0,
+            "target_id": 14,
+            "target_slot": 0,
+            "type": "MODEL"
+          },
+          {
+            "id": 29,
+            "origin_id": 14,
+            "origin_slot": 0,
+            "target_id": 15,
+            "target_slot": 0,
+            "type": "MODEL"
+          },
+          {
+            "id": 30,
+            "origin_id": 15,
+            "origin_slot": 0,
+            "target_id": 16,
+            "target_slot": 0,
+            "type": "MODEL"
+          },
+          {
+            "id": 31,
+            "origin_id": 16,
+            "origin_slot": 0,
+            "target_id": 17,
+            "target_slot": 0,
+            "type": "*"
+          },
+          {
+            "id": 32,
+            "origin_id": 14,
+            "origin_slot": 0,
+            "target_id": 17,
+            "target_slot": 1,
+            "type": "*"
+          },
+          {
+            "id": 33,
+            "origin_id": 1,
+            "origin_slot": 0,
+            "target_id": 17,
+            "target_slot": 2,
+            "type": "BOOLEAN"
+          },
+          {
+            "id": 34,
+            "origin_id": 21,
+            "origin_slot": 0,
+            "target_id": 22,
+            "target_slot": 0,
+            "type": "IMAGE"
+          },
+          {
+            "id": 35,
+            "origin_id": 21,
+            "origin_slot": 0,
+            "target_id": 23,
+            "target_slot": 7,
+            "type": "IMAGE"
+          },
+          {
+            "id": 36,
+            "origin_id": 18,
+            "origin_slot": 0,
+            "target_id": 23,
+            "target_slot": 0,
+            "type": "CLIP"
+          },
+          {
+            "id": 37,
+            "origin_id": 19,
+            "origin_slot": 0,
+            "target_id": 23,
+            "target_slot": 1,
+            "type": "VAE"
+          },
+          {
+            "id": 38,
+            "origin_id": 20,
+            "origin_slot": 0,
+            "target_id": 23,
+            "target_slot": 2,
+            "type": "VAE"
+          },
+          {
+            "id": 39,
+            "origin_id": 22,
+            "origin_slot": 0,
+            "target_id": 23,
+            "target_slot": 16,
+            "type": "INT"
+          },
+          {
+            "id": 40,
+            "origin_id": 22,
+            "origin_slot": 1,
+            "target_id": 23,
+            "target_slot": 17,
+            "type": "INT"
+          },
+          {
+            "id": 41,
+            "origin_id": 6,
+            "origin_slot": 0,
+            "target_id": 23,
+            "target_slot": 18,
+            "type": "INT"
+          },
+          {
+            "id": 42,
+            "origin_id": 23,
+            "origin_slot": 0,
+            "target_id": 24,
+            "target_slot": 0,
+            "type": "CONDITIONING"
+          },
+          {
+            "id": 43,
+            "origin_id": 17,
+            "origin_slot": 0,
+            "target_id": 31,
+            "target_slot": 0,
+            "type": "MODEL"
+          },
+          {
+            "id": 44,
+            "origin_id": 17,
+            "origin_slot": 0,
+            "target_id": 32,
+            "target_slot": 0,
+            "type": "MODEL"
+          },
+          {
+            "id": 45,
+            "origin_id": 23,
+            "origin_slot": 0,
+            "target_id": 32,
+            "target_slot": 1,
+            "type": "CONDITIONING"
+          },
+          {
+            "id": 46,
+            "origin_id": 24,
+            "origin_slot": 0,
+            "target_id": 32,
+            "target_slot": 2,
+            "type": "CONDITIONING"
+          },
+          {
+            "id": 47,
+            "origin_id": 3,
+            "origin_slot": 0,
+            "target_id": 32,
+            "target_slot": 3,
+            "type": "FLOAT"
+          },
+          {
+            "id": 48,
+            "origin_id": 4,
+            "origin_slot": 0,
+            "target_id": 33,
+            "target_slot": 0,
+            "type": "NOISE"
+          },
+          {
+            "id": 49,
+            "origin_id": 32,
+            "origin_slot": 0,
+            "target_id": 33,
+            "target_slot": 1,
+            "type": "GUIDER"
+          },
+          {
+            "id": 50,
+            "origin_id": 30,
+            "origin_slot": 0,
+            "target_id": 33,
+            "target_slot": 2,
+            "type": "SAMPLER"
+          },
+          {
+            "id": 51,
+            "origin_id": 31,
+            "origin_slot": 0,
+            "target_id": 33,
+            "target_slot": 3,
+            "type": "SIGMAS"
+          },
+          {
+            "id": 52,
+            "origin_id": 23,
+            "origin_slot": 1,
+            "target_id": 33,
+            "target_slot": 4,
+            "type": "LATENT"
+          },
+          {
+            "id": 53,
+            "origin_id": 17,
+            "origin_slot": 0,
+            "target_id": 34,
+            "target_slot": 0,
+            "type": "MODEL"
+          },
+          {
+            "id": 54,
+            "origin_id": 23,
+            "origin_slot": 0,
+            "target_id": 34,
+            "target_slot": 1,
+            "type": "CONDITIONING"
+          },
+          {
+            "id": 55,
+            "origin_id": 24,
+            "origin_slot": 0,
+            "target_id": 34,
+            "target_slot": 2,
+            "type": "CONDITIONING"
+          },
+          {
+            "id": 56,
+            "origin_id": 19,
+            "origin_slot": 0,
+            "target_id": 34,
+            "target_slot": 3,
+            "type": "VAE"
+          },
+          {
+            "id": 57,
+            "origin_id": 23,
+            "origin_slot": 1,
+            "target_id": 34,
+            "target_slot": 4,
+            "type": "LATENT"
+          },
+          {
+            "id": 58,
+            "origin_id": 30,
+            "origin_slot": 0,
+            "target_id": 34,
+            "target_slot": 5,
+            "type": "SAMPLER"
+          },
+          {
+            "id": 59,
+            "origin_id": 31,
+            "origin_slot": 0,
+            "target_id": 34,
+            "target_slot": 6,
+            "type": "SIGMAS"
+          },
+          {
+            "id": 60,
+            "origin_id": 5,
+            "origin_slot": 0,
+            "target_id": 34,
+            "target_slot": 8,
+            "type": "INT"
+          },
+          {
+            "id": 61,
+            "origin_id": 3,
+            "origin_slot": 0,
+            "target_id": 34,
+            "target_slot": 9,
+            "type": "FLOAT"
+          },
+          {
+            "id": 62,
+            "origin_id": 34,
+            "origin_slot": 0,
+            "target_id": 35,
+            "target_slot": 0,
+            "type": "*"
+          },
+          {
+            "id": 63,
+            "origin_id": 33,
+            "origin_slot": 0,
+            "target_id": 35,
+            "target_slot": 1,
+            "type": "*"
+          },
+          {
+            "id": 64,
+            "origin_id": 2,
+            "origin_slot": 0,
+            "target_id": 35,
+            "target_slot": 2,
+            "type": "BOOLEAN"
+          },
+          {
+            "id": 65,
+            "origin_id": 35,
+            "origin_slot": 0,
+            "target_id": 36,
+            "target_slot": 0,
+            "type": "LATENT"
+          },
+          {
+            "id": 66,
+            "origin_id": 19,
+            "origin_slot": 0,
+            "target_id": 36,
+            "target_slot": 1,
+            "type": "VAE"
+          },
+          {
+            "id": 67,
+            "origin_id": 35,
+            "origin_slot": 0,
+            "target_id": 37,
+            "target_slot": 0,
+            "type": "LATENT"
+          },
+          {
+            "id": 68,
+            "origin_id": 20,
+            "origin_slot": 0,
+            "target_id": 37,
+            "target_slot": 1,
+            "type": "VAE"
+          },
+          {
+            "id": 69,
+            "origin_id": 36,
+            "origin_slot": 0,
+            "target_id": -20,
+            "target_slot": 0,
+            "type": "IMAGE"
+          },
+          {
+            "id": 70,
+            "origin_id": 37,
+            "origin_slot": 0,
+            "target_id": -20,
+            "target_slot": 1,
+            "type": "AUDIO"
+          }
+        ],
+        "extra": {}
+      }
+    ]
+  },
+  "config": {},
+  "extra": {
+    "workflowName": "MiniMax-H3 专业高可控换脸换人工作流 (A100 80G全开关版)",
+    "frontendVersion": "1.57.1",
+    "ds": {
+      "scale": 0.72,
+      "offset": [
+        20,
+        20
+      ]
+    }
+  },
+  "version": 0.4
+}
